@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.pawnbook.data.AppSettings
+import app.pawnbook.data.seedDemo
 import app.pawnbook.domain.InterestPolicy
 import app.pawnbook.reminders.Reminders
 import app.pawnbook.ui.AppViewModel
@@ -186,6 +187,20 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
             }
             OutlinedButton({ importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Restore from backup")
+            }
+        }
+
+        val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            SectionCard("Developer (debug build only)") {
+                Text("Fill the app with sample borrowers and loans to explore every screen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button({ scope.launch { vm.repo.seedDemo(); Toast.makeText(context, "Demo data added", Toast.LENGTH_SHORT).show() } }, Modifier.fillMaxWidth()) { Text("Load demo data") }
+                OutlinedButton({
+                    scope.launch {
+                        vm.repo.replaceAll(app.pawnbook.data.BackupData(borrowers = emptyList(), loans = emptyList(), collaterals = emptyList(), events = emptyList()))
+                        Toast.makeText(context, "All data wiped", Toast.LENGTH_SHORT).show()
+                    }
+                }, Modifier.fillMaxWidth()) { Text("Wipe all data") }
             }
         }
 
