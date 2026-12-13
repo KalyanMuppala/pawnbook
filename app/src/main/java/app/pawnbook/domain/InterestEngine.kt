@@ -144,6 +144,8 @@ object InterestEngine {
             LoanStatus.CLOSED -> DisplayStatus.CLOSED
             LoanStatus.DEFAULTED -> DisplayStatus.DEFAULTED
             LoanStatus.ACTIVE -> when {
+                // Paid up but not closed yet (device still to hand back): not overdue.
+                totalDue <= 0 -> DisplayStatus.ACTIVE
                 daysToDue < 0 -> DisplayStatus.OVERDUE
                 daysToDue <= 3 -> DisplayStatus.DUE_SOON
                 else -> DisplayStatus.ACTIVE

@@ -21,6 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.sp
+import app.pawnbook.ui.components.FloatingBlobs
+import app.pawnbook.ui.components.ProgressRing
+import app.pawnbook.ui.components.appear
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -97,6 +103,7 @@ fun HomeScreen(
     onAsk: () -> Unit,
     onSettings: () -> Unit,
     onRemind: (Long) -> Unit,
+    onImport: () -> Unit = {},
 ) {
     // Ask for notification permission once (Android 13+).
     val ctx = LocalContext.current
@@ -115,6 +122,16 @@ fun HomeScreen(
     }
     val activity = remember(all) { recentActivity(all) }
     val example = remember(all) { app.pawnbook.ai.AskSuggestions.forData(all).first() }
+    val monthCollected = remember(all) {
+        val m = java.time.YearMonth.from(dayToDate(today))
+        all.sumOf { v -> v.events.filter { it.type == EventType.PAYMENT && java.time.YearMonth.from(dayToDate(it.day)) == m }.sumOf { it.amount } }
+    }
+    val monthDue = remember(all) {
+        val end = java.time.YearMonth.from(dayToDate(today)).atEndOfMonth().toEpochDay()
+        all.filter { it.outstanding && it.loan.dueDay <= end }.sumOf { it.summary.totalDue }
+    }
+    val badges = remember(all) { app.pawnbook.domain.Achievements.badges(all) }
+    val streak = remember(all) { app.pawnbook.domain.Achievements.onTimeStreak(all) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -122,7 +139,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "header") { Header(lender, onSettings) }
-        item(key = "hero") { HeroCard(t) }
+        item(key = "hero") { HeroCard(t, monthCollected, monthDue, streak) }
         item(key = "ask") { AskBar(example, onAsk) }
 
         if (loans != null && all.isEmpty()) {
@@ -132,6 +149,9 @@ fun HomeScreen(
                     "Add who borrowed, how much, the device you're holding and when it's due. PawnBook does the interest maths and reminds you.",
                     action = "New loan", onAction = onNewLoan,
                 )
+            }
+            item(key = "import") {
+                androidx.compose.material3.TextButton(onImport, Modifier.fillMaxWidth()) { Text("📂  Have old records? Import them") }
             }
             return@LazyColumn
         }
@@ -160,7 +180,7 @@ fun HomeScreen(
         if (attention.isNotEmpty()) {
             item(key = "attention-h") { SectionHeader("Needs attention", action = "See all", onAction = { onSeeLoans("OPEN") }) }
             items(attention.take(5), key = { "a" + it.loan.id }) { v ->
-                LoanCard(v, onClick = { onOpenLoan(v.loan.id) }, onRemind = { onRemind(v.loan.id) }, modifier = Modifier.animateItem())
+                LoanCard(v, onClick = { onOpenLoan(v.loan.id) }, onRemind = { onRemind(v.loan.id) }, modifier = Modifier.animateItem().appear(attention.indexOf(v)))
             }
         } else if (loans != null) {
             item(key = "clear") {
@@ -177,6 +197,8 @@ fun HomeScreen(
         }
 
         if (all.isNotEmpty()) {
+            item(key = "badges-h") { SectionHeader("Your badges") }
+            item(key = "badges") { BadgesRow(badges) }
             item(key = "chart") {
                 AppCard {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -211,50 +233,86 @@ private fun Header(lender: String, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(date.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (lender.isBlank()) greet else "$greet, ${lender.substringBefore(' ')}", style = MaterialTheme.typography.headlineSmall)
+            Text((if (lender.isBlank()) greet else "$greet, ${lender.substringBefore(' ')}") + " 👋", style = MaterialTheme.typography.headlineSmall)
         }
         IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @Composable
-private fun HeroCard(t: Analytics.Totals) {
+private fun HeroCard(t: Analytics.Totals, monthCollected: Long, monthDue: Long, streak: Int) {
     val x = AppTheme.extra
+    val fraction = if (monthCollected + monthDue <= 0) 0f else monthCollected.toFloat() / (monthCollected + monthDue)
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = RoundedCornerShape(30.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Box(
             Modifier.fillMaxWidth()
-                .background(Brush.linearGradient(listOf(x.heroTop, x.heroBottom), start = Offset(0f, 0f), end = Offset(900f, 700f)))
-                .padding(22.dp),
+                .background(Brush.linearGradient(listOf(x.heroTop, x.heroBottom), start = Offset(0f, 0f), end = Offset(1000f, 900f))),
         ) {
-            // Soft decorative rings.
-            Canvas(Modifier.matchParentSize()) {
-                drawCircle(Color.White.copy(alpha = 0.05f), radius = size.minDimension * 0.75f, center = Offset(size.width * 1.05f, -size.height * 0.15f))
-                drawCircle(Color.White.copy(alpha = 0.04f), radius = size.minDimension * 0.55f, center = Offset(size.width * 0.95f, size.height * 1.1f))
-            }
-            Column {
+            FloatingBlobs(listOf(x.heroAccent, Color(0xFF3FA9F5)), Modifier.matchParentSize())
+            Column(Modifier.padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("To collect", color = x.onHeroMuted, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text(
-                        "${t.openCount} open loan${if (t.openCount == 1) "" else "s"}", color = x.onHero, style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    if (streak > 0) {
+                        Text(
+                            "🔥 $streak on time", color = x.onHero, style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
-                AnimatedMoney(t.toCollect, MaterialTheme.typography.displayMedium, color = x.onHero, modifier = Modifier.padding(top = 2.dp))
-                Text(
-                    "Principal ${t.principalOut.rupees()}  ·  Interest ${t.interestPending.rupees()}",
-                    color = x.onHeroMuted, style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(16.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.14f)))
-                Spacer(Modifier.height(14.dp))
-                Row {
-                    HeroStat("Earned this month", t.earnedThisMonth.rupees(), Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        AnimatedMoney(t.toCollect, MaterialTheme.typography.displayMedium, color = x.onHero, modifier = Modifier.padding(top = 2.dp))
+                        Text(
+                            "${t.openCount} open loan${if (t.openCount == 1) "" else "s"} · interest ${t.interestPending.rupees()}",
+                            color = x.onHeroMuted, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    ProgressRing(
+                        fraction, 84.dp, 9.dp, listOf(Color(0xFFFFE27A), Color(0xFFFF9A5B), Color(0xFFFFE27A)), Color.White.copy(alpha = 0.18f),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${(fraction * 100).toInt()}%", color = x.onHero, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Text("this month", color = x.onHeroMuted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f)).padding(14.dp),
+                ) {
+                    HeroStat("Collected this month", monthCollected.rupees(), Modifier.weight(1f))
                     HeroStat("Earned all time", t.earnedAllTime.rupees(), Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgesRow(badges: List<app.pawnbook.domain.Badge>) {
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(badges.size) { i ->
+            val b = badges[i]
+            val tint = AppTheme.extra.party[i % AppTheme.extra.party.size]
+            Column(
+                Modifier.width(112.dp).clip(RoundedCornerShape(22.dp))
+                    .background(if (b.unlocked) tint.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerLowest)
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ProgressRing(b.progress, 52.dp, 5.dp, listOf(tint, tint), MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text(b.emoji, fontSize = 22.sp, modifier = Modifier.alpha(if (b.unlocked) 1f else 0.45f))
+                }
+                Text(b.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (b.unlocked) "Unlocked" else "${(b.progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall, color = if (b.unlocked) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -289,9 +347,9 @@ private fun AskBar(example: String, onAsk: () -> Unit) {
 
 @Composable
 private fun StatTile(icon: ImageVector, label: String, value: String, sub: String, tint: Color, container: Color, modifier: Modifier, onClick: () -> Unit) {
-    AppCard(modifier = modifier, onClick = onClick, padding = PaddingValues(12.dp)) {
+    AppCard(modifier = modifier, onClick = onClick, padding = PaddingValues(12.dp), color = container.copy(alpha = if (AppTheme.extra.dark) 0.55f else 0.75f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconTile(icon, tint, container, size = 28.dp, iconSize = 16.dp)
+            IconTile(icon, Color.White, tint, size = 28.dp, iconSize = 16.dp)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))

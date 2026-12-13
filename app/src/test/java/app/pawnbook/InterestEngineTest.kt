@@ -201,4 +201,9 @@ class InterestEngineTest {
         assertEquals(200, InterestEngine.quote(p, 2000, 20, start).interestDue) // monthly, part-month = full month
         assertEquals(50, InterestEngine.quote(p, 500, 10, start).interestDue)   // ₹1 per ₹100 per day
     }
+
+    @Test fun paidUpLoanIsNotOverdue() {
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0, due = start + 10)
+        assertEquals(DisplayStatus.ACTIVE, InterestEngine.summarize(l, listOf(pay(600, start + 12)), start + 15).status)
+    }
 }

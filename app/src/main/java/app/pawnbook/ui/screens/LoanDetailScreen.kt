@@ -111,6 +111,7 @@ import app.pawnbook.ui.components.NumberField
 import app.pawnbook.ui.components.ProgressTrack
 import app.pawnbook.ui.components.SectionCard
 import app.pawnbook.ui.components.StatusPill
+import app.pawnbook.ui.components.bouncy
 import app.pawnbook.ui.components.deviceIcon
 import app.pawnbook.ui.components.rememberConfirmHaptic
 import app.pawnbook.ui.theme.AppTheme
@@ -223,12 +224,12 @@ fun LoanDetailScreen(
 
             if (view.outstanding) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    ActionButton(Icons.Rounded.Payments, "Payment", primary = true) { sheet = Sheet.Payment }
-                    ActionButton(Icons.Rounded.NotificationsActive, "Remind") {
+                    ActionButton(Icons.Rounded.Payments, "Payment", MaterialTheme.colorScheme.primary) { sheet = Sheet.Payment }
+                    ActionButton(Icons.Rounded.NotificationsActive, "Remind", MaterialTheme.colorScheme.secondary) {
                         onMessage(NotifyRequest(MessageKind.REMINDER, loan.id, 0, todayDay(), "Remind ${b.firstName}"))
                     }
-                    ActionButton(Icons.Rounded.Add, "Lend more") { sheet = Sheet.TopUp }
-                    ActionButton(Icons.Rounded.Event, "Extend") { sheet = Sheet.Extend }
+                    ActionButton(Icons.Rounded.Add, "Lend more", AppTheme.extra.info) { sheet = Sheet.TopUp }
+                    ActionButton(Icons.Rounded.Event, "Extend", MaterialTheme.colorScheme.tertiary) { sheet = Sheet.Extend }
                 }
             }
 
@@ -338,7 +339,7 @@ private fun SummaryCard(view: LoanView, onOpenBorrower: () -> Unit, onCall: () -
             }
             AnimatedMoney(s.totalDue, MaterialTheme.typography.displayMedium, countUp = false)
             Spacer(Modifier.height(10.dp))
-            ProgressTrack(s.repaidFraction, color = s.status.style().fg, height = 6.dp)
+            ProgressTrack(s.repaidFraction, color = if (s.totalDue <= 0) x.success else s.status.style().fg, height = 6.dp)
             Spacer(Modifier.height(6.dp))
             Text(
                 if (s.totalPaid > 0) "${s.totalPaid.rupees()} paid so far" else "Nothing paid yet",
@@ -367,17 +368,19 @@ private fun SummaryCard(view: LoanView, onOpenBorrower: () -> Unit, onCall: () -
 }
 
 @Composable
-private fun ActionButton(icon: ImageVector, label: String, primary: Boolean = false, onClick: () -> Unit) {
+private fun ActionButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
-        Modifier.width(80.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.width(80.dp).bouncy(interaction).clip(MaterialTheme.shapes.medium)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.size(54.dp).clip(CircleShape)
-                .background(if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest),
+            Modifier.size(56.dp).clip(RoundedCornerShape(20.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(color, color.copy(alpha = 0.72f)))),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+            Icon(icon, null, tint = Color.White)
         }
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }

@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,6 +102,7 @@ fun AppRoot(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var notify by remember { mutableStateOf<NotifyRequest?>(null) }
+    val celebrations = remember { mutableStateListOf<app.pawnbook.ui.components.Celebration>() }
 
     LaunchedEffect(openLoanId) {
         if (openLoanId != null) { nav.navigate("loan/$openLoanId"); onOpenLoanHandled() }
@@ -118,6 +120,7 @@ fun AppRoot(
                     if (r == SnackbarResult.ActionPerformed) vm.cancelSms(e.messageId)
                 }
                 is UiEvent.Offer -> notify = e.request
+                is UiEvent.Celebrate -> celebrations += e.c
             }
         }
     }
@@ -140,7 +143,10 @@ fun AppRoot(
                         selected = route == t.pattern,
                         onClick = { nav.toTab(t.route) },
                         icon = { Icon(t.icon, t.label) }, label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
                 }
             }
@@ -177,6 +183,7 @@ fun AppRoot(
                         onAsk = { nav.toTab("ask") },
                         onSettings = { nav.navigate("settings") },
                         onRemind = remind,
+                        onImport = { nav.navigate("import") },
                     )
                 }
             }
@@ -210,6 +217,13 @@ fun AppRoot(
             composable("settings/messages") { MessagesSettingsScreen(settings, messages, borrowers, vm, onBack = { nav.popBackStack() }) }
             composable("settings/ai") { AiSettingsScreen(settings, vm, onBack = { nav.popBackStack() }) }
             composable("settings/about") { AboutScreen(onBack = { nav.popBackStack() }) }
+            composable("import") {
+                val importVm: app.pawnbook.importer.ImportViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                app.pawnbook.importer.ImportScreen(
+                    importVm, settings.ai.ready, onBack = { nav.popBackStack() },
+                    onFinished = { nav.toTab("loans?filter=ALL", restore = false) }, onRestore = { nav.navigate("settings") },
+                )
+            }
 
             composable("loan/{id}", listOf(navArgument("id") { type = NavType.LongType })) { e ->
                 val id = e.arguments!!.getLong("id")
@@ -226,7 +240,7 @@ fun AppRoot(
                 NewLoanScreen(
                     vm, borrowers, settings.policy, e.arguments?.getLong("borrowerId") ?: 0L,
                     onBack = { nav.popBackStack() },
-                    onAddBorrower = { nav.navigate("borrowerForm/0?thenLoan=true") },
+                    onAddBorrower = { pick -> nav.navigate("borrowerForm/0?thenLoan=true&pick=$pick") },
                     onCreated = { id -> nav.navigate("loan/$id") { popUpTo("newloan?borrowerId={borrowerId}") { inclusive = true } } },
                 )
             }
@@ -239,16 +253,21 @@ fun AppRoot(
                 )
             }
             composable(
-                "borrowerForm/{id}?thenLoan={thenLoan}",
-                listOf(navArgument("id") { type = NavType.LongType }, navArgument("thenLoan") { type = NavType.BoolType; defaultValue = false }),
+                "borrowerForm/{id}?thenLoan={thenLoan}&pick={pick}",
+                listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("thenLoan") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("pick") { type = NavType.BoolType; defaultValue = false },
+                ),
             ) { e ->
                 val id = e.arguments!!.getLong("id")
                 val thenLoan = e.arguments!!.getBoolean("thenLoan")
                 BorrowerFormScreen(
                     existing = borrowers.firstOrNull { it.id == id }, vm = vm, onBack = { nav.popBackStack() },
+                    pickContactFirst = e.arguments!!.getBoolean("pick"),
                     onSaved = { savedId ->
                         if (thenLoan) nav.navigate("newloan?borrowerId=$savedId") {
-                            popUpTo("borrowerForm/{id}?thenLoan={thenLoan}") { inclusive = true }
+                            popUpTo("borrowerForm/{id}?thenLoan={thenLoan}&pick={pick}") { inclusive = true }
                             popUpTo("newloan?borrowerId={borrowerId}") { inclusive = true }
                         } else nav.popBackStack()
                     },
@@ -260,6 +279,7 @@ fun AppRoot(
     notify?.let { r ->
         NotifySheet(r, loans?.firstOrNull { it.loan.id == r.loanId }, settings.lenderName, vm) { notify = null }
     }
+    app.pawnbook.ui.components.CelebrationOverlay(celebrations.firstOrNull()) { if (celebrations.isNotEmpty()) celebrations.removeAt(0) }
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.slideIn() =

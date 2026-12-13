@@ -24,14 +24,17 @@ This link always gives you the newest version. Tap it on your Android phone and 
 |---|---|
 | **Loans** | Amount, dates, status (Active / Due soon / Overdue / Closed / Defaulted), part payments, top-ups, due-date extensions, settle & return the device. Every payment shows exactly how it was split (late charges → interest → principal). |
 | **Interest** | Picked automatically from the amount (default: below ₹1,000 → ₹1 per ₹100 per day; ₹1,000 and above → ₹10 per ₹100 per month). Override on any loan: per day, flat per day, per month or a fixed total, plus an optional daily late charge. |
-| **People** | Name, phone, email, hostel/room, branch, year, section, roll no., guardian, photo, notes, message preferences. A trust label comes from repayment history. |
+| **People** | Add from your contacts in one tap (Android's own picker, so no contacts permission), or type it in. Name, phone, email, hostel/room, branch, year, section, roll no., guardian, photo, notes, message preferences. A trust label comes from repayment history. |
 | **Device held** | Type, brand/model, IMEI/serial, condition, accessories, value, photos, where it's kept, "signed out / SIM removed" checklist, a warning when the loan is high against its value. |
-| **Messages to borrowers** | After every change PawnBook writes the message — loan details, payment receipt, top-up, new due date, settlement — and opens WhatsApp, SMS or email with it filled in. **Automatic SMS** (optional) texts them by itself, with 10 seconds to stop each one, and can send due-date reminders 3 days before, on the day and every 3 days while overdue. Every message is logged on the loan with its delivery status. |
+| **Messages to borrowers** | After every change PawnBook writes the message — loan details, payment receipt, top-up, new due date, settlement — and opens WhatsApp, SMS or email with it filled in — one tap and you send it. Every message is logged on the loan. (PawnBook never sends SMS by itself, so it needs no SMS permission and Play Protect doesn't block it.) |
 | **Reminders for you** | A daily notification at your chosen time with one-tap "Remind on WhatsApp" / "Send SMS". |
 | **Ask PawnBook (AI)** | Instant answers (who's overdue, earnings, devices, top borrowers) work offline with no setup. For anything else, connect **Ollama** — free on your own computer, or Ollama Cloud (pay per use). PawnBook works out the dates and amounts itself, so answers are exact even with small models. |
+| **Import old records** | Pick a spreadsheet (Excel/CSV), PDF, photo of a notebook, Word file, text, or a ZIP of any of these. PawnBook reads it on the phone (text recognition runs offline), lists the loans it found, flags what's missing (phone, due date…), and you fix or skip each one before importing. Messy notes go to the AI if it's set up. |
+| **Rewards** | Confetti when a loan is paid back or closed, badges (first loan, ₹1,000 earned, 5 loans closed, on-time streaks…), a monthly collection ring. |
 | **Home** | What to collect today, interest earned this month and all time, an earnings chart, what needs attention and recent activity. |
 | **Privacy & data** | No account, no server. App lock (fingerprint/face/screen lock). Backup & restore (`.zip` with photos), CSV export for Excel/Sheets. |
-| **Looks** | Light and dark themes, Plus Jakarta Sans, tabular figures for money. |
+| **Looks** | Violet theme in light and dark, springy animations, Plus Jakarta Sans, tabular figures for money. |
+| **Updates** | Settings → Check for updates downloads and installs the newest version from this page (GitHub version). |
 
 ## Ask PawnBook — setting up the AI
 
@@ -74,8 +77,10 @@ Two build flavours:
 
 | Flavour | Who it's for | Difference |
 |---|---|---|
-| `github` | The APK on this page | Can send SMS automatically (`SEND_SMS`). |
-| `play` | A future Google Play listing | No `SEND_SMS` — Play restricts it. Messages always go through the user's own apps. |
+| `github` | The APK on this page | Updates itself from GitHub (`REQUEST_INSTALL_PACKAGES`). |
+| `play` | A future Google Play listing | No self-update — Play handles updates. |
+
+Neither flavour asks for SMS or contacts permissions.
 
 ```bash
 ./gradlew :app:testGithubDebugUnitTest   # tests

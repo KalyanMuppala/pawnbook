@@ -9,11 +9,11 @@
         android:fillColor="#FFFFFF"
         android:pathData="M32,30h38a4,4 0,0 1,4 4v44a4,4 0,0 1,-4 4h-38a4,4 0,0 1,-4 -4v-44a4,4 0,0 1,4 -4z" />
     <path
-        android:fillColor="#0B6E4F"
+        android:fillColor="#6B4EFF"
         android:pathData="M28,34h6v44h-6z" />
     <!-- rupee mark -->
     <path
-        android:strokeColor="#0B6E4F"
+        android:strokeColor="#6B4EFF"
         android:strokeWidth="3.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

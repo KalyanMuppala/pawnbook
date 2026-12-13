@@ -111,7 +111,11 @@ fun AppCard(
     val border = BorderStroke(1.dp, AppTheme.extra.cardBorder)
     val inner: @Composable ColumnScope.() -> Unit = { Column(Modifier.padding(padding), content = content) }
     if (onClick != null) {
-        Card(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = colors, border = border, content = inner)
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            onClick = onClick, modifier = modifier.fillMaxWidth().bouncy(interaction), shape = MaterialTheme.shapes.large,
+            colors = colors, border = border, interactionSource = interaction, content = inner,
+        )
     } else {
         Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = colors, border = border, content = inner)
     }

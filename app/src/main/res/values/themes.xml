@@ -1,7 +1,7 @@
 <resources>
-    <color name="brand">#0B7A55</color>
-    <color name="brand_deep">#07402D</color>
-    <color name="window_bg">#F6F7F5</color>
+    <color name="brand">#6B4EFF</color>
+    <color name="brand_deep">#5B3DF5</color>
+    <color name="window_bg">#F7F5FF</color>
     <style name="Theme.PawnBook" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

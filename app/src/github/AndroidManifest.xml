@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GitHub (sideloaded) build only: lets PawnBook send receipts and due-date reminders by SMS automatically.
-     Google Play restricts this permission, so the "play" flavor does not declare it. -->
+<!-- GitHub (sideloaded) build. No SMS permissions: Google Play Protect blocks installing sideloaded apps that ask for them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- "Check for updates": install a newer PawnBook downloaded from GitHub. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 </manifest>

@@ -1,5 +1,5 @@
 <resources>
-    <color name="window_bg">#0C110F</color>
+    <color name="window_bg">#0E0B1A</color>
     <style name="Theme.PawnBook" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

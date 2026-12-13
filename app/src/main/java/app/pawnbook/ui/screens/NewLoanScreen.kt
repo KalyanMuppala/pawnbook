@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -97,7 +98,7 @@ private val modeLabels = listOf(
 @Composable
 fun NewLoanScreen(
     vm: AppViewModel, borrowers: List<Borrower>, policy: InterestPolicy, initialBorrowerId: Long,
-    onBack: () -> Unit, onAddBorrower: () -> Unit, onCreated: (Long) -> Unit,
+    onBack: () -> Unit, onAddBorrower: (fromContacts: Boolean) -> Unit, onCreated: (Long) -> Unit,
 ) {
     val context = LocalContext.current
     val haptic = rememberConfirmHaptic()
@@ -379,8 +380,13 @@ fun NewLoanScreen(
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Who are you lending to?", style = MaterialTheme.typography.titleLarge)
                 SearchField(q, { q = it }, "Search people")
-                OutlinedButton({ pickBorrower = false; onAddBorrower() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(50)) {
-                    Icon(Icons.Rounded.PersonAdd, null); Spacer(Modifier.size(8.dp)); Text("Add a new person")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ pickBorrower = false; onAddBorrower(true) }, Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Rounded.Contacts, null); Spacer(Modifier.size(6.dp)); Text("From contacts")
+                    }
+                    OutlinedButton({ pickBorrower = false; onAddBorrower(false) }, Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Rounded.PersonAdd, null); Spacer(Modifier.size(6.dp)); Text("Type it in")
+                    }
                 }
                 val list = borrowers.filter { q.isBlank() || it.name.contains(q, true) || it.phone.contains(q) || it.hostel.contains(q, true) }
                 LazyColumn(Modifier.height(340.dp)) {

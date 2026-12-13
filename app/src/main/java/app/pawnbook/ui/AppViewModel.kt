@@ -15,7 +15,9 @@ import app.pawnbook.data.LoanView
 import app.pawnbook.data.Message
 import app.pawnbook.data.MessageKind
 import app.pawnbook.data.ThemeMode
+import app.pawnbook.domain.Achievements
 import app.pawnbook.domain.InterestPolicy
+import app.pawnbook.ui.components.Celebration
 import app.pawnbook.notify.ComposedMessage
 import app.pawnbook.notify.MessageComposer
 import app.pawnbook.notify.Messenger
@@ -41,6 +43,7 @@ sealed interface UiEvent {
     data class Snack(val text: String) : UiEvent
     data class SmsQueued(val messageId: Long, val text: String) : UiEvent
     data class Offer(val request: NotifyRequest) : UiEvent
+    data class Celebrate(val c: Celebration) : UiEvent
 }
 
 /** One ViewModel for the whole app: the data set is small and every screen shares it. */
@@ -67,6 +70,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             val s = container.settings.settings.first()
+            knownBadges = Achievements.unlockedIds(repo.snapshot())
+            knownBadgesReady = true
             // Someone upgrading from 1.0 already has data: don't show them the first-run welcome.
             if (!s.onboarded && repo.hasData()) container.settings.setOnboarded()
             _ready.value = true
@@ -116,9 +121,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * After a change: send the borrower an automatic SMS (GitHub build, if turned on) with a short undo window,
      * or offer to message them through WhatsApp / SMS / email.
      */
+    /** Badges already earned, so only new ones get a celebration. */
+    private var knownBadges: Set<String>? = null
+
+    /** Returns true if something was celebrated. */
+    private suspend fun celebrate(kind: MessageKind, v: LoanView, amount: Long, all: List<LoanView>): Boolean {
+        val before = knownBadges ?: emptySet()
+        val now = Achievements.unlockedIds(all)
+        knownBadges = now
+        val fresh = Achievements.badges(all).firstOrNull { it.unlocked && it.id !in before && knownBadgesReady }
+        val name = v.borrower.firstName
+        val c = when {
+            kind == MessageKind.SETTLED -> Celebration(
+                "🏆", "Loan closed!", "You earned ${v.summary.earned.rupees()} from $name's loan", big = true,
+            )
+            kind == MessageKind.PAYMENT && v.summary.totalDue <= 0 -> Celebration(
+                "🎉", "${amount.rupees()} collected", "$name has paid everything back", big = true,
+            )
+            kind == MessageKind.PAYMENT -> Celebration(
+                "💸", "${amount.rupees()} collected", "$name now owes ${v.summary.totalDue.rupees()}", big = false,
+            )
+            else -> null
+        }
+        c?.let { _events.emit(UiEvent.Celebrate(it)) }
+        fresh?.let {
+            if (c != null) kotlinx.coroutines.delay(3600)
+            _events.emit(UiEvent.Celebrate(Celebration(it.emoji, "Badge unlocked: ${it.title}", it.detail, big = true)))
+        }
+        return c != null || fresh != null
+    }
+
+    private var knownBadgesReady = false
+
     private suspend fun afterChange(kind: MessageKind, loanId: Long, amount: Long, day: Long, confirmation: String) {
         val s = settings.value ?: container.settings.settings.first()
-        val v = repo.loanView(loanId) ?: return
+        val all = repo.snapshot()
+        val v = all.firstOrNull { it.loan.id == loanId } ?: return
+        val celebrated = celebrate(kind, v, amount, all)
         val b = v.borrower
         val app = getApplication<Application>()
         when {
@@ -127,9 +166,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = Messenger.queueSms(app, repo, b, loanId, kind, body, Messenger.UNDO_SECONDS)
                 _events.emit(UiEvent.SmsQueued(id, "$confirmation · texting ${b.firstName} in ${Messenger.UNDO_SECONDS} s"))
             }
-            b.notifyUpdates && s.askAfterChanges ->
+            b.notifyUpdates && s.askAfterChanges -> {
+                if (celebrated) kotlinx.coroutines.delay(1700) // let the celebration land before the sheet covers it
                 _events.emit(UiEvent.Offer(NotifyRequest(kind, loanId, amount, day, confirmation)))
-            else -> _events.emit(UiEvent.Snack(confirmation))
+            }
+            else -> if (!celebrated) _events.emit(UiEvent.Snack(confirmation))
         }
     }
 

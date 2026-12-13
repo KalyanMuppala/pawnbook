@@ -1,6 +1,13 @@
 package app.pawnbook.ui.screens
 
+import android.content.Intent
+import android.provider.ContactsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import app.pawnbook.ui.components.appear
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -122,11 +131,11 @@ fun PeopleScreen(borrowers: List<Borrower>, loans: List<LoanView>?, onOpen: (Lon
             else EmptyState(Icons.Rounded.Groups, "No matches", "No one matches your search.", Modifier.padding(top = 24.dp))
         }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(list, key = { it.id }) { b ->
+            itemsIndexed(list, key = { _, b -> b.id }) { i, b ->
                 val ls = byBorrower[b.id].orEmpty()
                 val open = ls.filter { it.outstanding }
                 val trust = trustOf(ls)
-                AppCard(onClick = { onOpen(b.id) }, padding = PaddingValues(14.dp), modifier = Modifier.animateItem()) {
+                AppCard(onClick = { onOpen(b.id) }, padding = PaddingValues(14.dp), modifier = Modifier.animateItem().appear(i)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Avatar(b.name, b.photo, 46.dp)
                         Column(Modifier.weight(1f)) {
@@ -140,7 +149,7 @@ fun PeopleScreen(borrowers: List<Borrower>, loans: List<LoanView>?, onOpen: (Lon
                                 Text(trust.label, style = MaterialTheme.typography.labelSmall, color = trust.color, modifier = Modifier.padding(top = 4.dp))
                             }
                         }
-                        if (open.isNotEmpty()) {
+                        if (open.isNotEmpty() && open.sumOf { it.summary.totalDue } > 0) {
                             val overdue = open.any { it.summary.status == DisplayStatus.OVERDUE }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(open.sumOf { it.summary.totalDue }.rupees(), style = MaterialTheme.typography.titleMedium, color = if (overdue) AppTheme.extra.danger else MaterialTheme.colorScheme.onSurface)
@@ -271,7 +280,7 @@ private fun ContactButton(icon: ImageVector, label: String, enabled: Boolean, on
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BorrowerFormScreen(existing: Borrower?, vm: AppViewModel, onBack: () -> Unit, onSaved: (Long) -> Unit) {
+fun BorrowerFormScreen(existing: Borrower?, vm: AppViewModel, onBack: () -> Unit, onSaved: (Long) -> Unit, pickContactFirst: Boolean = false) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var phone by rememberSaveable { mutableStateOf(existing?.phone ?: "") }
     var alt by rememberSaveable { mutableStateOf(existing?.altPhone ?: "") }
@@ -289,6 +298,25 @@ fun BorrowerFormScreen(existing: Borrower?, vm: AppViewModel, onBack: () -> Unit
     var notify by rememberSaveable { mutableStateOf(existing?.notifyUpdates ?: true) }
     var channel by rememberSaveable { mutableStateOf(existing?.preferredChannel ?: Channel.WHATSAPP) }
     val takePhoto = rememberCamera { photo = it }
+    val context = LocalContext.current
+    // The system contact picker grants access to the one chosen contact, so no contacts permission is needed.
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data ?: return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+                    c.getString(1)?.let { phone = cleanPhone(it) }
+                }
+            }
+        }.onFailure { android.util.Log.e("PawnBook", "contact read failed", it) }
+    }
+    fun pickContact() = runCatching {
+        contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+    }
+    LaunchedEffect(Unit) { if (pickContactFirst && existing == null) pickContact() }
 
     val phoneOk = phone.digitsOnly().length in 10..13
     val emailOk = email.isBlank() || Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email.trim())
@@ -333,6 +361,11 @@ fun BorrowerFormScreen(existing: Borrower?, vm: AppViewModel, onBack: () -> Unit
                         Modifier.align(Alignment.BottomEnd).size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.CameraAlt, "Take photo", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                }
+            }
+            if (existing == null) {
+                OutlinedButton({ pickContact() }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(50)) {
+                    Icon(Icons.Rounded.Contacts, null); Spacer(Modifier.width(8.dp)); Text("Pick from contacts")
                 }
             }
             SectionCard("Contact") {
@@ -380,5 +413,16 @@ fun BorrowerFormScreen(existing: Borrower?, vm: AppViewModel, onBack: () -> Unit
             SectionCard("Notes") { Field(notes, { notes = it }, "Anything worth remembering", singleLine = false, minLines = 2) }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+/** "+91 98765-43210" → "9876543210" for Indian numbers; other formats keep digits and a leading +. */
+fun cleanPhone(raw: String): String {
+    val d = raw.filter { it.isDigit() }
+    return when {
+        d.length == 12 && d.startsWith("91") -> d.drop(2)
+        d.length == 11 && d.startsWith("0") -> d.drop(1)
+        raw.trim().startsWith("+") -> "+$d"
+        else -> d
     }
 }

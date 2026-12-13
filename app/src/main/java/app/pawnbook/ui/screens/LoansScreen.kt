@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import app.pawnbook.ui.components.appear
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -137,8 +139,8 @@ fun LoansScreen(loans: List<LoanView>?, initialFilter: String?, onOpenLoan: (Lon
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(list, key = { it.loan.id }) { v ->
-                LoanCard(v, onClick = { onOpenLoan(v.loan.id) }, onRemind = { onRemind(v.loan.id) }, modifier = Modifier.animateItem())
+            itemsIndexed(list, key = { _, v -> v.loan.id }) { i, v ->
+                LoanCard(v, onClick = { onOpenLoan(v.loan.id) }, onRemind = { onRemind(v.loan.id) }, modifier = Modifier.animateItem().appear(i))
             }
         }
     }
@@ -166,7 +168,7 @@ fun statusLabel(v: LoanView): String {
         DisplayStatus.OVERDUE -> "${-d} day${if (d == -1) "" else "s"} late"
         DisplayStatus.CLOSED -> "Settled"
         DisplayStatus.DEFAULTED -> "Defaulted"
-        else -> when (d) {
+        else -> if (v.summary.totalDue <= 0) "Paid up · settle to close" else when (d) {
             0 -> "Due today"
             1 -> "Due tomorrow"
             else -> "Due in $d days"

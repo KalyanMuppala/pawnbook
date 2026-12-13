@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableView
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -249,6 +250,7 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
             )
         }
         SettingsGroup("Your data") {
+            SettingRow(Icons.Rounded.UploadFile, "Import old records", "From Excel, PDF, photos, Word or ZIP", onClick = { onOpen("import") })
             SettingRow(Icons.Rounded.CloudUpload, "Save a backup", "Loans, people and photos in one file", onClick = { exportLauncher.launch("PawnBook-backup-${LocalDate.now()}.zip") })
             SettingRow(Icons.Rounded.Restore, "Restore from a backup", "Replaces everything on this phone", onClick = {
                 importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
@@ -454,9 +456,10 @@ fun MessagesSettingsScreen(settings: AppSettings, messages: List<Message>, borro
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            AppCard {
-                Text("Messages open in WhatsApp, SMS or email for you to send. Automatic SMS is only in the GitHub version of PawnBook.", style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(
+                "Messages open in WhatsApp, SMS or email with everything filled in — you just tap send. (Android doesn't let apps send WhatsApp or email by themselves.)",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (messages.isNotEmpty()) {
             SettingsGroup("Recent messages") {

@@ -47,7 +47,7 @@ object Reminders {
     private const val WORK_NOW = "reminders_now"
     private const val SUMMARY_ID = 1
     private const val GROUP = "pawnbook_dues"
-    private const val BRAND = 0xFF0B7A55.toInt()
+    private const val BRAND = 0xFF6B4EFF.toInt()
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {

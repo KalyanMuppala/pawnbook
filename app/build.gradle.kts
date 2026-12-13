@@ -27,6 +27,9 @@ android {
         targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+        // Phones are ARM; leaving out x86 halves the size the OCR model's native code adds.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+
     }
 
     signingConfigs {
@@ -47,7 +50,8 @@ android {
     productFlavors {
         create("github") {
             dimension = "dist"
-            buildConfigField("boolean", "AUTO_SMS", "true")
+            // No SEND_SMS: Play Protect blocks installing sideloaded apps that ask for SMS permissions.
+            buildConfigField("boolean", "AUTO_SMS", "false")
             buildConfigField("boolean", "SELF_UPDATE", "true")
         }
         create("play") {
@@ -84,6 +88,9 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.splashscreen)
+    // On-device OCR for importing PDFs and photos of old records. The model ships inside the APK, so it works
+    // offline and without a Google account (the Play-services variant needs both to download it first).
+    implementation(libs.mlkit.text)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.exifinterface)
