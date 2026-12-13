@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ledger book -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,30h38a4,4 0,0 1,4 4v44a4,4 0,0 1,-4 4h-38a4,4 0,0 1,-4 -4v-44a4,4 0,0 1,4 -4z" />
+    <path
+        android:fillColor="#0B6E4F"
+        android:pathData="M28,34h6v44h-6z" />
+    <!-- rupee mark -->
+    <path
+        android:strokeColor="#0B6E4F"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44,44h20M44,51h20M44,44h6c6,0 9,3 9,7s-3,7 -9,7h-6l15,12" />
+</vector>

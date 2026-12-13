@@ -1,0 +1,6 @@
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
+-keepclasseswithmembers class app.pawnbook.** { kotlinx.serialization.KSerializer serializer(...); }
+-keep,includedescriptorclasses class app.pawnbook.**$$serializer { *; }
+-keepclassmembers class app.pawnbook.** { *** Companion; }
