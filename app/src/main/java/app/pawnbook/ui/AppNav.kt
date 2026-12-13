@@ -89,7 +89,7 @@ private fun NavHostController.toTab(route: String, restore: Boolean = true) = na
 
 @Composable
 fun AppRoot(
-    vm: AppViewModel, ask: AskViewModel, settings: AppSettings, canAuthenticate: Boolean,
+    vm: AppViewModel, ask: AskViewModel, updates: app.pawnbook.update.UpdateViewModel, settings: AppSettings, canAuthenticate: Boolean,
     openLoanId: Long?, onOpenLoanHandled: () -> Unit,
 ) {
     val nav = rememberNavController()
@@ -204,7 +204,7 @@ fun AppRoot(
             }
 
             composable("settings") {
-                SettingsScreen(settings, vm, canAuthenticate, loans.orEmpty(), onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
+                SettingsScreen(settings, vm, canAuthenticate, loans.orEmpty(), onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, onCheckUpdates = { updates.check() })
             }
             composable("settings/interest") { InterestRulesScreen(settings, vm, onBack = { nav.popBackStack() }) }
             composable("settings/messages") { MessagesSettingsScreen(settings, messages, borrowers, vm, onBack = { nav.popBackStack() }) }

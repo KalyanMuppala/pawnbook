@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableView
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -181,7 +182,7 @@ private fun trim(v: Double) = if (v == v.toLong().toDouble()) v.toLong().toStrin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boolean, loans: List<LoanView>, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boolean, loans: List<LoanView>, onBack: () -> Unit, onOpen: (String) -> Unit, onCheckUpdates: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editProfile by remember { mutableStateOf(false) }
@@ -255,6 +256,9 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
             SettingRow(Icons.Rounded.TableView, "Export to a spreadsheet", "CSV for Excel or Google Sheets", onClick = { CsvExport.share(context, loans) })
         }
         SettingsGroup("About") {
+            if (app.pawnbook.update.Updater.available) {
+                SettingRow(Icons.Rounded.SystemUpdate, "Check for updates", "Download and install the newest version", onClick = onCheckUpdates)
+            }
             SettingRow(Icons.Rounded.Info, "About PawnBook", "Version ${BuildConfig.VERSION_NAME}", onClick = { onOpen("settings/about") })
         }
         if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {

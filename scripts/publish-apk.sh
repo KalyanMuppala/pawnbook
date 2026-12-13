@@ -33,6 +33,9 @@ echo "publish-apk: building PawnBook $VERSION ($SHA)…"
 
 mkdir -p build/dist
 cp app/build/outputs/apk/github/release/app-github-release.apk build/dist/PawnBook.apk
+# Read by the app's "Check for updates".
+SUBJECT="$(git log -1 --format=%s | sed 's/"/\\"/g')"
+printf '{"versionCode": %s, "versionName": "%s", "notes": "%s"}\n' "$COUNT" "$VERSION" "$SUBJECT" > build/dist/version.json
 
 NOTES="Built from commit $SHA on $(date -u +'%Y-%m-%d %H:%M UTC'). Version $VERSION.
 
@@ -43,6 +46,6 @@ if gh release view latest -R "$REPO" >/dev/null 2>&1; then
 else
   gh release create latest -R "$REPO" --target main --latest --title "PawnBook (latest) $VERSION" --notes "$NOTES" >/dev/null
 fi
-gh release upload latest build/dist/PawnBook.apk -R "$REPO" --clobber
+gh release upload latest build/dist/PawnBook.apk build/dist/version.json -R "$REPO" --clobber
 
 echo "publish-apk: done → https://github.com/$REPO/releases/latest/download/PawnBook.apk"

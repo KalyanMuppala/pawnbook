@@ -166,3 +166,13 @@ class QuickAnswersTest {
         assertEquals(3L, links[1].loanId) // Ravi has one open loan, so the link goes straight to it
     }
 }
+
+class UpdaterTest {
+    @Test fun parsesVersionFile() {
+        val u = app.pawnbook.update.Updater.parse("""{"versionCode": 6, "versionName": "2.0.6", "notes": "In-app updates"}""")!!
+        assertEquals(6, u.versionCode); assertEquals("2.0.6", u.versionName); assertEquals("In-app updates", u.notes)
+        assertTrue(u.apkUrl.endsWith("/releases/latest/download/PawnBook.apk"))
+        assertEquals(null, app.pawnbook.update.Updater.parse("<html>404</html>"))
+        assertEquals(null, app.pawnbook.update.Updater.parse("""{"versionName": "x"}"""))
+    }
+}

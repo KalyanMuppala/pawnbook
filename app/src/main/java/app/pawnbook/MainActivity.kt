@@ -54,6 +54,7 @@ import app.pawnbook.ui.theme.PawnBookTheme
 class MainActivity : FragmentActivity() {
     private val vm: AppViewModel by viewModels()
     private val ask: AskViewModel by viewModels()
+    private val updates: app.pawnbook.update.UpdateViewModel by viewModels()
     private var unlocked by mutableStateOf(false)
     private var openLoanId by mutableStateOf<Long?>(null)
     private var authInFlight = false
@@ -91,8 +92,13 @@ class MainActivity : FragmentActivity() {
                         s == null -> Unit
                         s.lockEnabled && !unlocked -> LockScreen { authenticate() }
                         !s.onboarded -> OnboardingScreen(vm, s)
-                        else -> AppRoot(vm, ask, s, canAuthenticate(), openLoanId) { openLoanId = null }
+                        else -> {
+                            AppRoot(vm, ask, updates, s, canAuthenticate(), openLoanId) { openLoanId = null }
+                            LaunchedEffect(Unit) { updates.autoCheck() }
+                        }
                     }
+                    val update by updates.state.collectAsState()
+                    app.pawnbook.update.UpdateDialog(update, updates)
                 }
             }
         }

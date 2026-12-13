@@ -3,5 +3,7 @@
      Google Play restricts this permission, so the "play" flavor does not declare it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- "Check for updates": install a newer PawnBook downloaded from GitHub. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 </manifest>

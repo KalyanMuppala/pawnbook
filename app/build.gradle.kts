@@ -48,10 +48,12 @@ android {
         create("github") {
             dimension = "dist"
             buildConfigField("boolean", "AUTO_SMS", "true")
+            buildConfigField("boolean", "SELF_UPDATE", "true")
         }
         create("play") {
             dimension = "dist"
             buildConfigField("boolean", "AUTO_SMS", "false")
+            buildConfigField("boolean", "SELF_UPDATE", "false") // Play forbids self-updating apps
         }
     }
 
