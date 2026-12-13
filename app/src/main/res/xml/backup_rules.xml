@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android Auto Backup (to the owner's Google account): database, photos, settings. -->
+<!-- Android Auto Backup (to the owner's Google account): database, photos, settings.
+     The AI API key (datastore/secrets) is deliberately left out. -->
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="file" path="photos/" />
-    <include domain="sharedpref" path="." />
     <include domain="file" path="datastore/" />
+    <exclude domain="file" path="datastore/secrets.preferences_pb" />
 </full-backup-content>

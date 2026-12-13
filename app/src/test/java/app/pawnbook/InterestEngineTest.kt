@@ -147,4 +147,58 @@ class InterestEngineTest {
         assertEquals(InterestMode.PERIOD_PER_100, p.resolve(1000).mode)
         assertEquals(10.0, p.resolve(2500).rate, 0.0)
     }
+
+    @Test fun paymentClearsLateChargesFirst() {
+        // ₹500 @ ₹1/₹100/day, ₹10/day late after day 10. On day 15: 75 interest + 50 late = ₹625.
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0, penalty = 10, due = start + 10)
+        val s = InterestEngine.summarize(l, listOf(pay(625, start + 15)), start + 15)
+        assertEquals(0, s.totalDue)
+        assertEquals(50, s.penaltyPaid)
+        assertEquals(75, s.interestPaid)
+        assertEquals(125, s.earned)
+        val a = s.allocations.single()
+        assertEquals(50, a.toLateFee); assertEquals(75, a.toInterest); assertEquals(500, a.toPrincipal); assertEquals(0, a.excess)
+    }
+
+    @Test fun noLateChargesOnceRepaid() {
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0, penalty = 10, due = start + 10)
+        val s = InterestEngine.summarize(l, listOf(pay(625, start + 15)), start + 40)
+        assertEquals(0, s.totalDue)
+        assertEquals(0, s.penalty)
+    }
+
+    @Test fun partialPaymentOnOverdueLoanKeepsAccruingLateCharges() {
+        // Day 15: owes 500 + 75 + 50. Pays 100 → 50 late + 50 interest. Day 20: interest 25 left + 25 new, late 50 new.
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0, penalty = 10, due = start + 10)
+        val s = InterestEngine.summarize(l, listOf(pay(100, start + 15)), start + 20)
+        assertEquals(500, s.principalOutstanding)
+        assertEquals(50, s.penalty)
+        assertEquals(500 + 50 + 50, s.totalDue)
+    }
+
+    @Test fun overpaymentIsReportedAsExcess() {
+        val s = InterestEngine.summarize(loan(1000, InterestMode.PERIOD_PER_100, 10.0), listOf(pay(1200, start + 10)), start + 10)
+        assertEquals(100, s.allocations.single().excess)
+        assertEquals(0, s.totalDue)
+    }
+
+    @Test fun eachPaymentGetsItsOwnAllocation() {
+        val s = InterestEngine.summarize(
+            loan(5000, InterestMode.PERIOD_PER_100, 10.0), listOf(pay(500, start + 30, id = 1), pay(3000, start + 60, id = 2)), start + 60,
+        )
+        assertEquals(2, s.allocations.size)
+        assertEquals(500, s.allocations[0].toInterest); assertEquals(0, s.allocations[0].toPrincipal)
+        assertEquals(500, s.allocations[1].toInterest); assertEquals(2500, s.allocations[1].toPrincipal)
+    }
+
+    @Test fun repaidFractionTracksProgress() {
+        val s = InterestEngine.summarize(loan(5000, InterestMode.PERIOD_PER_100, 10.0), listOf(pay(2750, start + 30)), start + 30)
+        assertEquals(0.5f, s.repaidFraction, 0.001f)
+    }
+
+    @Test fun quoteUsesHouseRules() {
+        val p = InterestPolicy()
+        assertEquals(200, InterestEngine.quote(p, 2000, 20, start).interestDue) // monthly, part-month = full month
+        assertEquals(50, InterestEngine.quote(p, 500, 10, start).interestDue)   // ₹1 per ₹100 per day
+    }
 }

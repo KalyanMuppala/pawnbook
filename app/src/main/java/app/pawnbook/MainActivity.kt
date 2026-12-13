@@ -1,8 +1,10 @@
 package app.pawnbook
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -10,12 +12,16 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
@@ -23,22 +29,31 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
+import app.pawnbook.ai.AskViewModel
+import app.pawnbook.data.ThemeMode
 import app.pawnbook.reminders.Reminders
 import app.pawnbook.ui.AppRoot
 import app.pawnbook.ui.AppViewModel
+import app.pawnbook.ui.screens.OnboardingScreen
+import app.pawnbook.ui.theme.AppTheme
 import app.pawnbook.ui.theme.PawnBookTheme
 
 class MainActivity : FragmentActivity() {
     private val vm: AppViewModel by viewModels()
+    private val ask: AskViewModel by viewModels()
     private var unlocked by mutableStateOf(false)
     private var openLoanId by mutableStateOf<Long?>(null)
     private var authInFlight = false
@@ -48,27 +63,36 @@ class MainActivity : FragmentActivity() {
         BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Hold the splash until settings are loaded, so the first frame is the real screen.
+        splash.setKeepOnScreenCondition { !vm.ready.value || vm.settings.value == null }
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
-            PawnBookTheme {
-                val settings by vm.settings.collectAsState()
-                val s = settings
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    when {
-                        s == null -> Unit // settings still loading: brief blank frame
-                        s.lockEnabled && !unlocked -> LockScreen { authenticate() }
-                        else -> AppRoot(vm, s, canAuthenticate(), openLoanId) { openLoanId = null }
-                    }
+            val settings by vm.settings.collectAsState()
+            val s = settings
+            PawnBookTheme(s?.theme ?: ThemeMode.SYSTEM) {
+                val dark = AppTheme.extra.dark
+                LaunchedEffect(dark) {
+                    val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
                 // Hide content in the recents screen and block screenshots while the lock is on.
-                androidx.compose.runtime.LaunchedEffect(s?.lockEnabled) {
+                LaunchedEffect(s?.lockEnabled) {
                     if (s?.lockEnabled == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
-                androidx.compose.runtime.LaunchedEffect(s?.lockEnabled, unlocked) {
+                LaunchedEffect(s?.lockEnabled, unlocked) {
                     if (s?.lockEnabled == true && !unlocked) authenticate()
+                }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    when {
+                        s == null -> Unit
+                        s.lockEnabled && !unlocked -> LockScreen { authenticate() }
+                        !s.onboarded -> OnboardingScreen(vm, s)
+                        else -> AppRoot(vm, ask, s, canAuthenticate(), openLoanId) { openLoanId = null }
+                    }
                 }
             }
         }
@@ -111,15 +135,17 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 private fun LockScreen(onUnlock: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Rounded.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Lock, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.height(18.dp))
         Text("PawnBook is locked", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(6.dp))
+        Text("Unlock to see your loans", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
-        Button(onUnlock) { Text("Unlock") }
+        Button(onUnlock, shape = RoundedCornerShape(50)) { Text("Unlock") }
     }
 }

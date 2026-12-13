@@ -6,17 +6,20 @@ import app.pawnbook.util.todayDay
 suspend fun Repository.seedDemo() {
     val t = todayDay()
 
-    suspend fun person(name: String, phone: String, hostel: String, room: String, branch: String, year: String, section: String, roll: String, guardian: String = "") =
-        saveBorrower(
-            Borrower(
-                name = name, phone = phone, hostel = hostel, room = room, branch = branch, year = year,
-                section = section, rollNo = roll, guardianName = guardian, guardianPhone = if (guardian.isBlank()) "" else "9${phone.drop(1).reversed()}",
-            ),
-        )
+    suspend fun person(
+        name: String, phone: String, hostel: String, room: String, branch: String, year: String, section: String, roll: String,
+        guardian: String = "", email: String = "", channel: Channel = Channel.WHATSAPP,
+    ) = saveBorrower(
+        Borrower(
+            name = name, phone = phone, hostel = hostel, room = room, branch = branch, year = year,
+            section = section, rollNo = roll, guardianName = guardian, guardianPhone = if (guardian.isBlank()) "" else "9${phone.drop(1).reversed()}",
+            email = email, preferredChannel = channel,
+        ),
+    )
 
     val arjun = person("Arjun Kumar", "9848012345", "Block A", "112", "ECE", "2nd", "B", "21B91A0412", "Suresh Kumar")
-    val karthik = person("Karthik Varma", "9912345678", "Block C", "305", "CSE", "3rd", "A", "20B91A0587", "Ramesh Varma")
-    val mohan = person("Mohan Sai", "9000123456", "Block B", "221", "MECH", "4th", "C", "19B91A0321")
+    val karthik = person("Karthik Varma", "9912345678", "Block C", "305", "CSE", "3rd", "A", "20B91A0587", "Ramesh Varma", email = "karthik.varma@example.com")
+    val mohan = person("Mohan Sai", "9000123456", "Block B", "221", "MECH", "4th", "C", "19B91A0321", channel = Channel.SMS)
     val praveen = person("Praveen Reddy", "8985123456", "Block C", "118", "CSE", "1st", "D", "23B91A0599", "Lakshmi Reddy")
     val ravi = person("Ravi Teja", "9876543210", "Block C", "214", "CSE", "3rd", "A", "20B91A0566")
     val sai = person("Sai Charan", "9701234567", "Block A", "009", "EEE", "2nd", "A", "21B91A0231")

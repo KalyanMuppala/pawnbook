@@ -26,13 +26,13 @@ export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.net.preferIPv4Stack=true
 
 COUNT="$(git rev-list --count HEAD)"
 SHA="$(git rev-parse --short HEAD)"
-VERSION="1.0.$COUNT"   # versionCode = commit count, so every build can update the previous install
+VERSION="2.0.$COUNT"   # 2.0 = redesign + messages + AI. versionCode = commit count, so every build updates the previous install
 
 echo "publish-apk: building PawnBook $VERSION ($SHA)…"
-./gradlew --console=plain -q :app:testDebugUnitTest :app:assembleRelease -PversionName="$VERSION" -PversionCode="$COUNT"
+./gradlew --console=plain -q :app:testGithubDebugUnitTest :app:assembleGithubRelease -PversionName="$VERSION" -PversionCode="$COUNT"
 
 mkdir -p build/dist
-cp app/build/outputs/apk/release/app-release.apk build/dist/PawnBook.apk
+cp app/build/outputs/apk/github/release/app-github-release.apk build/dist/PawnBook.apk
 
 NOTES="Built from commit $SHA on $(date -u +'%Y-%m-%d %H:%M UTC'). Version $VERSION.
 

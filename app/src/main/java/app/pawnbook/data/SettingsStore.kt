@@ -1,7 +1,7 @@
 package app.pawnbook.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -11,9 +11,40 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.pawnbook.domain.InterestPolicy
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 
 private val Context.dataStore by preferencesDataStore("settings")
+
+/** Kept apart from the rest and excluded from Android backups (see res/xml/backup_rules.xml). */
+private val Context.secretStore by preferencesDataStore("secrets")
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+enum class AiProvider { OFF, LOCAL, CLOUD }
+
+data class AiSettings(
+    val provider: AiProvider = AiProvider.OFF,
+    /** e.g. http://192.168.1.10:11434 */
+    val localUrl: String = "",
+    val localModel: String = "",
+    val cloudModel: String = DEFAULT_CLOUD_MODEL,
+    val cloudKey: String = "",
+) {
+    val model: String get() = if (provider == AiProvider.CLOUD) cloudModel else localModel
+    val baseUrl: String get() = if (provider == AiProvider.CLOUD) CLOUD_URL else localUrl
+    val apiKey: String? get() = if (provider == AiProvider.CLOUD) cloudKey.ifBlank { null } else null
+    val ready: Boolean
+        get() = when (provider) {
+            AiProvider.OFF -> false
+            AiProvider.LOCAL -> localUrl.isNotBlank() && localModel.isNotBlank()
+            AiProvider.CLOUD -> cloudKey.isNotBlank() && cloudModel.isNotBlank()
+        }
+
+    companion object {
+        const val CLOUD_URL = "https://ollama.com"
+        const val DEFAULT_CLOUD_MODEL = "gpt-oss:120b"
+    }
+}
 
 data class AppSettings(
     val policy: InterestPolicy = InterestPolicy(),
@@ -24,6 +55,14 @@ data class AppSettings(
     val lenderName: String = "",
     val lenderPhone: String = "",
     val onboarded: Boolean = false,
+    /** After a payment, new loan, extension or settlement, offer to message the borrower. */
+    val askAfterChanges: Boolean = true,
+    /** GitHub build only: send those updates by SMS automatically. */
+    val autoSms: Boolean = false,
+    /** With [autoSms]: also text borrowers before and after their due date. */
+    val autoSmsReminders: Boolean = true,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val ai: AiSettings = AiSettings(),
 )
 
 class SettingsStore(private val context: Context) {
@@ -43,9 +82,18 @@ class SettingsStore(private val context: Context) {
         val lenderName = stringPreferencesKey("lender_name")
         val lenderPhone = stringPreferencesKey("lender_phone")
         val onboarded = booleanPreferencesKey("onboarded")
+        val askAfterChanges = booleanPreferencesKey("ask_after_changes")
+        val autoSms = booleanPreferencesKey("auto_sms")
+        val autoSmsReminders = booleanPreferencesKey("auto_sms_reminders")
+        val theme = stringPreferencesKey("theme")
+        val aiProvider = stringPreferencesKey("ai_provider")
+        val aiLocalUrl = stringPreferencesKey("ai_local_url")
+        val aiLocalModel = stringPreferencesKey("ai_local_model")
+        val aiCloudModel = stringPreferencesKey("ai_cloud_model")
+        val aiCloudKey = stringPreferencesKey("ai_cloud_key")
     }
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+    val settings: Flow<AppSettings> = combine(context.dataStore.data, context.secretStore.data) { p, secret ->
         val d = InterestPolicy()
         AppSettings(
             policy = InterestPolicy(
@@ -65,10 +113,21 @@ class SettingsStore(private val context: Context) {
             lenderName = p[K.lenderName] ?: "",
             lenderPhone = p[K.lenderPhone] ?: "",
             onboarded = p[K.onboarded] ?: false,
+            askAfterChanges = p[K.askAfterChanges] ?: true,
+            autoSms = p[K.autoSms] ?: false,
+            autoSmsReminders = p[K.autoSmsReminders] ?: true,
+            theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+            ai = AiSettings(
+                provider = p[K.aiProvider]?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() } ?: AiProvider.OFF,
+                localUrl = p[K.aiLocalUrl] ?: "",
+                localModel = p[K.aiLocalModel] ?: "",
+                cloudModel = p[K.aiCloudModel] ?: AiSettings.DEFAULT_CLOUD_MODEL,
+                cloudKey = secret[K.aiCloudKey] ?: "",
+            ),
         )
     }
 
-    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
         context.dataStore.edit { block(it) }
     }
 
@@ -87,7 +146,22 @@ class SettingsStore(private val context: Context) {
         it[K.remindersEnabled] = enabled; it[K.reminderHour] = hour; it[K.reminderMinute] = minute
     }
 
+    suspend fun setUpdates(askAfterChanges: Boolean, autoSms: Boolean, autoSmsReminders: Boolean) = edit {
+        it[K.askAfterChanges] = askAfterChanges; it[K.autoSms] = autoSms; it[K.autoSmsReminders] = autoSmsReminders
+    }
+
     suspend fun setLock(enabled: Boolean) = edit { it[K.lock] = enabled }
     suspend fun setLender(name: String, phone: String) = edit { it[K.lenderName] = name; it[K.lenderPhone] = phone }
     suspend fun setOnboarded() = edit { it[K.onboarded] = true }
+    suspend fun setTheme(mode: ThemeMode) = edit { it[K.theme] = mode.name }
+
+    suspend fun setAi(ai: AiSettings) {
+        edit {
+            it[K.aiProvider] = ai.provider.name
+            it[K.aiLocalUrl] = ai.localUrl
+            it[K.aiLocalModel] = ai.localModel
+            it[K.aiCloudModel] = ai.cloudModel
+        }
+        context.secretStore.edit { it[K.aiCloudKey] = ai.cloudKey }
+    }
 }

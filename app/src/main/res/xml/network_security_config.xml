@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ollama on the user's own computer is plain HTTP on the local network (e.g. http://192.168.1.10:11434),
+     so cleartext must be allowed. Ollama Cloud uses HTTPS. The app makes no other network requests. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
