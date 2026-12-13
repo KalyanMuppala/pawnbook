@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Runs automatically on `git push`. When main is being pushed, rebuild and republish the APK
+# so the download link in the README always serves the code that was just pushed.
+# Never blocks the push: if publishing fails, the code still goes up and you get a warning.
+
+push_main=""
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    push_main=1
+  fi
+done
+[ -n "$push_main" ] || exit 0
+
+root="$(git rev-parse --show-toplevel)"
+if [ ! -f "$root/keystore.properties" ]; then
+  echo "pre-push: no signing key on this machine, not updating the APK."
+  exit 0
+fi
+
+"$root/scripts/publish-apk.sh" || echo "pre-push: ⚠ APK was NOT updated (see the message above). Your code push continues."
+exit 0
