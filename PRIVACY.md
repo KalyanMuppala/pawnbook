@@ -25,6 +25,7 @@ Only when you do one of these things:
 
 * **Notifications** — due-date reminders.
 * **Internet** — the optional AI assistant and checking for updates.
+* **Run at startup** — sets the daily reminder again after the phone restarts.
 * **Install apps** (GitHub version) — installing an update you chose to download.
 * **Biometrics** — the optional app lock.
 * Photos are taken through your phone's own camera app; PawnBook doesn't need the camera permission.

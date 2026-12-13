@@ -21,7 +21,13 @@ enum class InterestMode {
 
 enum class LoanStatus { ACTIVE, CLOSED, DEFAULTED }
 
-enum class EventType { PAYMENT, TOPUP, EXTENSION, DEVICE_RETURNED, CLOSED, DEFAULTED, NOTE }
+enum class EventType {
+    PAYMENT, TOPUP, EXTENSION, DEVICE_RETURNED, CLOSED, DEFAULTED, NOTE,
+    /** The lender changed the interest owed by hand: [LoanEvent.amount] is added (negative = reduced/waived). */
+    INTEREST_ADJUST,
+    /** Same for late charges. */
+    LATE_ADJUST,
+}
 
 /** Ways of reaching a borrower. */
 enum class Channel { WHATSAPP, SMS, EMAIL, SHARE }

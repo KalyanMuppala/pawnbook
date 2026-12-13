@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -85,6 +87,8 @@ import androidx.compose.ui.window.Dialog
 import app.pawnbook.data.Channel
 import app.pawnbook.data.Collateral
 import app.pawnbook.data.EventType
+import app.pawnbook.data.InterestMode
+import app.pawnbook.data.Loan
 import app.pawnbook.data.LoanEvent
 import app.pawnbook.data.LoanStatus
 import app.pawnbook.data.LoanView
@@ -136,6 +140,9 @@ private sealed interface Sheet {
     data class DeleteEvent(val e: LoanEvent) : Sheet
     data class Photo(val name: String) : Sheet
     data class ShowMessage(val m: Message) : Sheet
+    data object EditPrincipal : Sheet
+    data object EditTerms : Sheet
+    data class Adjust(val type: EventType) : Sheet
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -220,7 +227,10 @@ fun LoanDetailScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.height(2.dp))
-            SummaryCard(view, onOpenBorrower = { onOpenBorrower(b.id) }, onCall = { Messenger.launch(context, Messenger.dialIntent(b.phone)) })
+            SummaryCard(
+                view, onOpenBorrower = { onOpenBorrower(b.id) }, onCall = { Messenger.launch(context, Messenger.dialIntent(b.phone)) },
+                onEdit = { sheet = it },
+            )
 
             if (view.outstanding) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -233,7 +243,11 @@ fun LoanDetailScreen(
                 }
             }
 
-            SectionCard("Terms") {
+            SectionCard("Terms", trailing = {
+                if (loan.status != LoanStatus.CLOSED) {
+                    TextButton({ sheet = Sheet.EditTerms }) { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Edit") }
+                }
+            }) {
                 KeyValue("Given on", loan.startDay.fmtDay())
                 KeyValue("Due on", loan.dueDay.fmtDay(), bold = true)
                 KeyValue("Interest", InterestEngine.describeRate(loan))
@@ -284,7 +298,7 @@ fun LoanDetailScreen(
             )
             is Sheet.DeleteEvent -> ConfirmDialog(
                 "Remove this entry?",
-                "${sh.e.type.label()}${if (sh.e.amount > 0) " of ${sh.e.amount.rupees()}" else ""} on ${sh.e.day.fmtDay()} will be removed and the balance recalculated.",
+                "${sh.e.type.label()}${if (sh.e.amount != 0L) " of ${kotlin.math.abs(sh.e.amount).rupees()}" else ""} on ${sh.e.day.fmtDay()} will be removed and the balance recalculated.",
                 "Remove", { vm.deleteEvent(sh.e) }, { sheet = Sheet.None }, destructive = true,
             )
             is Sheet.Photo -> Dialog(onDismissRequest = { sheet = Sheet.None }) {
@@ -292,6 +306,11 @@ fun LoanDetailScreen(
                     model = photoFile(context, sh.name), contentDescription = null, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { sheet = Sheet.None },
                 )
+            }
+            Sheet.EditPrincipal -> PrincipalDialog(view, { sheet = Sheet.None }) { vm.updateTerms(loan, it) }
+            Sheet.EditTerms -> TermsDialog(view, { sheet = Sheet.None }) { vm.updateTerms(loan, it) }
+            is Sheet.Adjust -> AdjustDialog(view, sh.type, { sheet = Sheet.None }, onChangeRate = { sheet = Sheet.EditTerms }) { delta, reason ->
+                vm.adjustOwed(loan.id, sh.type, delta, reason)
             }
             is Sheet.ShowMessage -> AlertDialog(
                 onDismissRequest = { sheet = Sheet.None },
@@ -309,7 +328,7 @@ fun LoanDetailScreen(
 }
 
 @Composable
-private fun SummaryCard(view: LoanView, onOpenBorrower: () -> Unit, onCall: () -> Unit) {
+private fun SummaryCard(view: LoanView, onOpenBorrower: () -> Unit, onCall: () -> Unit, onEdit: (Sheet) -> Unit) {
     val s = view.summary
     val b = view.borrower
     val x = AppTheme.extra
@@ -347,10 +366,10 @@ private fun SummaryCard(view: LoanView, onOpenBorrower: () -> Unit, onCall: () -
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth()) {
-                Figure("Principal", s.principalOutstanding.rupees(), Modifier.weight(1f))
-                Figure("Interest", s.interestOnlyDue.rupees(), Modifier.weight(1f))
-                if (s.penalty > 0) Figure("Late charges", s.penalty.rupees(), Modifier.weight(1f), valueColor = x.danger)
-                else Figure("Days so far", "${maxOf(1, s.daysElapsed)}", Modifier.weight(1f))
+                EditableFigure("Principal", s.principalOutstanding.rupees(), Modifier.weight(1f)) { onEdit(Sheet.EditPrincipal) }
+                EditableFigure("Interest", s.interestOnlyDue.rupees(), Modifier.weight(1f)) { onEdit(Sheet.Adjust(EventType.INTEREST_ADJUST)) }
+                if (s.penalty > 0) EditableFigure("Late charges", s.penalty.rupees(), Modifier.weight(1f), valueColor = x.danger) { onEdit(Sheet.Adjust(EventType.LATE_ADJUST)) }
+                else EditableFigure("Days so far", "${maxOf(1, s.daysElapsed)}", Modifier.weight(1f)) { onEdit(Sheet.EditTerms) }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -486,12 +505,17 @@ private fun EventRow(entry: Entry.Event, last: Boolean, onDelete: () -> Unit) {
         EventType.CLOSED -> Icons.Rounded.CheckCircle to x.success
         EventType.DEFAULTED -> Icons.Rounded.Close to x.danger
         EventType.NOTE -> Icons.Rounded.NoteAlt to MaterialTheme.colorScheme.onSurfaceVariant
+        EventType.INTEREST_ADJUST, EventType.LATE_ADJUST -> Icons.Rounded.Tune to MaterialTheme.colorScheme.primary
     }
     val title = when (e.type) {
         EventType.PAYMENT -> "Payment received"
         EventType.TOPUP -> "Lent more"
         EventType.EXTENSION -> "Due date moved to ${e.newDueDay?.fmtDay()}"
         EventType.NOTE -> e.note.ifBlank { "Note" }
+        EventType.INTEREST_ADJUST, EventType.LATE_ADJUST -> {
+            val what = if (e.type == EventType.LATE_ADJUST) "Late charges" else "Interest"
+            "$what ${if (e.amount < 0) "reduced" else "increased"} by ${kotlin.math.abs(e.amount).rupees()}"
+        }
         else -> e.note.ifBlank { e.type.label() }
     }
     val detail = buildList {
@@ -505,10 +529,11 @@ private fun EventRow(entry: Entry.Event, last: Boolean, onDelete: () -> Unit) {
             )
             if (parts.isNotEmpty()) add(parts.joinToString(" + "))
         }
-        if (e.note.isNotBlank() && e.type in listOf(EventType.PAYMENT, EventType.TOPUP, EventType.EXTENSION)) add(e.note)
+        if (e.note.isNotBlank() && e.type in listOf(EventType.PAYMENT, EventType.TOPUP, EventType.EXTENSION, EventType.INTEREST_ADJUST, EventType.LATE_ADJUST)) add(e.note)
     }.joinToString(" · ")
-    val amount = if (e.amount > 0) (if (e.type == EventType.PAYMENT) "+" else "") + e.amount.rupees() else null
-    val canDelete = e.type in listOf(EventType.PAYMENT, EventType.TOPUP, EventType.NOTE)
+    val adjusted = e.type == EventType.INTEREST_ADJUST || e.type == EventType.LATE_ADJUST
+    val amount = if (e.amount > 0 && !adjusted) (if (e.type == EventType.PAYMENT) "+" else "") + e.amount.rupees() else null
+    val canDelete = e.type in listOf(EventType.PAYMENT, EventType.TOPUP, EventType.NOTE) || adjusted
     TimelineRow(
         icon, tint, title, detail, amount, last,
         amountColor = if (e.type == EventType.PAYMENT) x.success else MaterialTheme.colorScheme.onSurface,
@@ -591,6 +616,7 @@ private fun TimelineRow(
 private fun EventType.label() = when (this) {
     EventType.PAYMENT -> "Payment"; EventType.TOPUP -> "Top-up"; EventType.EXTENSION -> "Extension"
     EventType.DEVICE_RETURNED -> "Device returned"; EventType.CLOSED -> "Closed"; EventType.DEFAULTED -> "Defaulted"; EventType.NOTE -> "Note"
+    EventType.INTEREST_ADJUST -> "Interest change"; EventType.LATE_ADJUST -> "Late charge change"
 }
 
 /** How a payment of [amount] on [day] would be split, before saving it. */
@@ -702,6 +728,176 @@ private fun ExtendDialog(currentDue: Long, onDismiss: () -> Unit, onSave: (Long,
             }
         },
         confirmButton = { TextButton(onClick = { haptic(); onSave(due, note.trim()); onDismiss() }) { Text("Extend") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A summary figure with a small pencil: tap to change it. */
+@Composable
+private fun EditableFigure(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    Column(modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Change $label", onClick = onClick).padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Icon(Icons.Rounded.Edit, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun previewDue(view: LoanView, loan: Loan): Long =
+    InterestEngine.summarize(loan, view.events, todayDay()).totalDue
+
+/** "To collect today becomes ₹X (now ₹Y)", shown under every edit before it's saved. */
+@Composable
+private fun PreviewLine(now: Long, after: Long) {
+    if (after == now) return
+    Text(
+        "To collect today becomes ${after.rupees()} (now ${now.rupees()})",
+        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun PrincipalDialog(view: LoanView, onDismiss: () -> Unit, onSave: (Loan) -> Unit) {
+    val haptic = rememberConfirmHaptic()
+    val loan = view.loan
+    var amount by remember { mutableStateOf(loan.principal.toString()) }
+    val value = amount.toLongOrNull() ?: 0L
+    val topUps = view.summary.totalLent - loan.principal
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change amount lent") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NumberField(amount, { amount = it }, "Amount lent on ${loan.startDay.fmtDay()}")
+                Text(
+                    buildString {
+                        append("Use this to correct the amount. Interest is worked out again from the start.")
+                        if (topUps > 0) append(" Money you lent later (${topUps.rupees()}) stays as it is.")
+                        if (view.summary.totalPaid > 0) append(" Payments already recorded stay too.")
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (value > 0) PreviewLine(view.summary.totalDue, previewDue(view, loan.copy(principal = value)))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value > 0 && value != loan.principal, onClick = { haptic(); onSave(loan.copy(principal = value)); onDismiss() }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Change what's owed in interest or late charges today, e.g. a goodwill discount. Recorded as the difference. */
+@Composable
+private fun AdjustDialog(view: LoanView, type: EventType, onDismiss: () -> Unit, onChangeRate: () -> Unit, onSave: (delta: Long, reason: String) -> Unit) {
+    val haptic = rememberConfirmHaptic()
+    val s = view.summary
+    val late = type == EventType.LATE_ADJUST
+    val current = if (late) s.penalty else s.interestOnlyDue
+    var amount by remember { mutableStateOf(current.toString()) }
+    var reason by remember { mutableStateOf("") }
+    val value = amount.toLongOrNull()
+    val delta = (value ?: current) - current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (late) "Change late charges" else "Change interest") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "${view.borrower.firstName} owes ${current.rupees()} in ${if (late) "late charges" else "interest"} today. Set what you want to charge instead.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                NumberField(amount, { amount = it }, if (late) "Late charges to collect" else "Interest to collect")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SuggestionChip({ amount = "0" }, label = { Text("Waive all") })
+                    if (current >= 2) SuggestionChip({ amount = (current / 2).toString() }, label = { Text("Half ${(current / 2).rupees()}") })
+                    if (value != current) SuggestionChip({ amount = current.toString() }, label = { Text("Undo") })
+                }
+                if (value != null && delta != 0L) {
+                    Text(
+                        if (delta < 0) "${(-delta).rupees()} less" else "${delta.rupees()} more",
+                        style = MaterialTheme.typography.titleSmall, color = if (delta < 0) AppTheme.extra.success else AppTheme.extra.warning,
+                    )
+                    PreviewLine(s.totalDue, s.totalDue + delta)
+                    Text(
+                        if (late) "Late charges keep adding from tomorrow while it's overdue. To stop them, change the late charge in Terms."
+                        else "Interest keeps adding from today at the usual rate. You can remove this change later from the history.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Field(reason, { reason = it }, "Reason (optional)", placeholder = "e.g. goodwill, agreed discount")
+                TextButton(onClick = { onDismiss(); onChangeRate() }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (late) "Change the late charge per day instead" else "Change the interest rate instead")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value != null && delta != 0L, onClick = { haptic(); onSave(delta, reason.trim()); onDismiss() }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+private fun rateText(v: Double) = if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
+
+/** Edit the loan's terms: dates (which set "days so far"), interest rate and late charge. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TermsDialog(view: LoanView, onDismiss: () -> Unit, onSave: (Loan) -> Unit) {
+    val haptic = rememberConfirmHaptic()
+    val loan = view.loan
+    val today = todayDay()
+    var start by remember { mutableStateOf(loan.startDay) }
+    var due by remember { mutableStateOf(loan.dueDay) }
+    var mode by remember { mutableStateOf(loan.interestMode) }
+    var rate by remember { mutableStateOf(rateText(loan.rate)) }
+    var fixed by remember { mutableStateOf(loan.fixedInterest.toString()) }
+    var penalty by remember { mutableStateOf(loan.penaltyPerDay.toString()) }
+    val rateValue = rate.toDoubleOrNull()
+    val draft = loan.copy(
+        startDay = start, dueDay = maxOf(due, start), interestMode = mode,
+        rate = if (mode == InterestMode.FIXED) loan.rate else rateValue ?: loan.rate,
+        fixedInterest = if (mode == InterestMode.FIXED) fixed.toLongOrNull() ?: 0 else loan.fixedInterest,
+        penaltyPerDay = penalty.toLongOrNull() ?: 0,
+    )
+    val valid = start <= today && due >= start && (mode == InterestMode.FIXED || (rateValue != null && rateValue >= 0))
+    val days = (minOf(today, loan.closedDay ?: today) - start).coerceAtLeast(1)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit loan terms") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DateField("Given on", start, { start = it })
+                Text(
+                    if (start > today) "That's in the future." else "$days day${if (days == 1L) "" else "s"} so far",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (start > today) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DateField("Due on", due, { due = it })
+                if (due < start) Text("The due date is before the loan was given.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("Interest", style = MaterialTheme.typography.labelLarge)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        InterestMode.DAILY_PER_100 to "Per ₹100 a day", InterestMode.PERIOD_PER_100 to "Per ₹100 a month",
+                        InterestMode.DAILY_FLAT to "Flat a day", InterestMode.FIXED to "Fixed amount",
+                    ).forEach { (m, label) -> FilterChip(mode == m, { mode = m }, label = { Text(label) }) }
+                }
+                if (mode == InterestMode.FIXED) NumberField(fixed, { fixed = it }, "Total interest")
+                else NumberField(
+                    rate, { rate = it },
+                    when (mode) { InterestMode.DAILY_FLAT -> "₹ per day"; InterestMode.PERIOD_PER_100 -> "₹ per ₹100 per month"; else -> "₹ per ₹100 per day" },
+                    decimal = true,
+                )
+                NumberField(penalty, { penalty = it }, "Late charge per day after due date", supporting = "0 for no late charge")
+                if (valid) PreviewLine(view.summary.totalDue, previewDue(view, draft))
+                Text(
+                    "Interest is worked out again with these terms from the start. Payments stay as they are.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = valid && draft != loan, onClick = { haptic(); onSave(draft); onDismiss() }) { Text("Save") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

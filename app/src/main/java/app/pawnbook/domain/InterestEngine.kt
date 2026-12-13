@@ -96,11 +96,11 @@ object InterestEngine {
         }
 
         val relevant = events
-            .filter { (it.type == EventType.PAYMENT || it.type == EventType.TOPUP) && it.day <= endDay }
+            .filter { it.type in COUNTED && it.day <= endDay }
             .sortedWith(compareBy({ it.day }, { it.id }))
 
         for (e in relevant) {
-            val eff = effectiveDay(loan, e.day, minOne = e.type == EventType.PAYMENT)
+            val eff = effectiveDay(loan, e.day, minOne = e.type != EventType.TOPUP)
             val accr = accrue(loan, principal, max(0L, eff - cursor))
             interestOwed += accr
             interestAccrued += accr
@@ -111,7 +111,7 @@ object InterestEngine {
                 EventType.PAYMENT -> {
                     totalPaid += e.amount
                     var left = e.amount
-                    val toLate = min(penaltyOwed, left)
+                    val toLate = min(max(0L, penaltyOwed), left)
                     penaltyOwed -= toLate; penaltyPaid += toLate; left -= toLate
                     val toInterest = min(max(0L, interestOwed.roundToLong()), left)
                     interestOwed -= toInterest; interestPaid += toInterest; left -= toInterest
@@ -123,6 +123,9 @@ object InterestEngine {
                     principal += e.amount
                     totalLent += e.amount
                 }
+                // Hand edits. Owed can go below zero: the credit then absorbs interest that accrues later.
+                EventType.INTEREST_ADJUST -> { interestOwed += e.amount; interestAccrued += e.amount }
+                EventType.LATE_ADJUST -> penaltyOwed += e.amount
                 else -> Unit
             }
         }
@@ -135,7 +138,7 @@ object InterestEngine {
         if (!closed) accruePenalty(endDay)
 
         val interestOutstanding = max(0L, interestOwed.roundToLong())
-        val penaltyDue = if (closed) 0L else penaltyOwed
+        val penaltyDue = if (closed) 0L else max(0L, penaltyOwed)
         val interestDue = if (closed) 0L else interestOutstanding + penaltyDue
         val totalDue = if (closed) 0L else principal + interestDue
 
@@ -154,7 +157,7 @@ object InterestEngine {
 
         return LoanSummary(
             principalOutstanding = if (closed) 0 else principal,
-            interestAccrued = interestAccrued.roundToLong(),
+            interestAccrued = max(0.0, interestAccrued).roundToLong(),
             interestPaid = interestPaid,
             penalty = penaltyDue,
             penaltyPaid = penaltyPaid,
@@ -168,6 +171,8 @@ object InterestEngine {
             allocations = allocations,
         )
     }
+
+    private val COUNTED = setOf(EventType.PAYMENT, EventType.TOPUP, EventType.INTEREST_ADJUST, EventType.LATE_ADJUST)
 
     /** What a hypothetical loan of [amount] for [days] costs under [policy]. */
     fun quote(policy: InterestPolicy, amount: Long, days: Int, startDay: Long): LoanSummary {

@@ -188,6 +188,7 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
     val scope = rememberCoroutineScope()
     var editProfile by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf(false) }
+    var leadDialog by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
     var confirmImport by remember { mutableStateOf<Uri?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
@@ -217,13 +218,29 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
         SettingsGroup("Lending") {
             SettingRow(Icons.Rounded.Percent, "Interest rules", rulesSummary(settings.policy), onClick = { onOpen("settings/interest") })
         }
-        SettingsGroup("Reminders & messages") {
+        SettingsGroup("Reminders for you") {
             SwitchRow(
-                Icons.Rounded.Alarm, "Daily reminder",
-                if (settings.remindersEnabled) "Every day at ${timeLabel(settings.reminderHour, settings.reminderMinute)}" else "Off",
+                Icons.Rounded.Alarm, "Remind me who to collect from",
+                if (settings.remindersEnabled) "A notification every day at ${timeLabel(settings.reminderHour, settings.reminderMinute)}" else "Off",
                 settings.remindersEnabled, { vm.setReminders(it, settings.reminderHour, settings.reminderMinute) },
             )
-            if (settings.remindersEnabled) SettingRow(Icons.Rounded.Schedule, "Reminder time", timeLabel(settings.reminderHour, settings.reminderMinute), onClick = { timeDialog = true })
+            if (settings.remindersEnabled) {
+                SettingRow(Icons.Rounded.Schedule, "Reminder time", timeLabel(settings.reminderHour, settings.reminderMinute), onClick = { timeDialog = true })
+                SettingRow(Icons.Rounded.NotificationsActive, "Remind me before it's due", leadLabel(settings.remindDaysBefore), onClick = { leadDialog = true })
+            }
+            SettingRow(Icons.Rounded.NotificationsActive, "Show today's reminders now", "Check what the notification looks like", onClick = {
+                Reminders.runNow(context)
+                vm.snack("Check your notifications")
+            })
+            if (settings.remindersEnabled && !batteryUnrestricted(context)) {
+                SettingRow(
+                    Icons.Rounded.Alarm, "Reminders not showing up?",
+                    "Some phones stop apps in the background. Tap and choose \"Don't optimise\" / \"No restrictions\" for PawnBook.",
+                    onClick = { openBatterySettings(context) },
+                )
+            }
+        }
+        SettingsGroup("Messages to borrowers") {
             SettingRow(
                 Icons.Rounded.Forum, "Messages to borrowers",
                 when {
@@ -233,10 +250,6 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
                 },
                 onClick = { onOpen("settings/messages") },
             )
-            SettingRow(Icons.Rounded.NotificationsActive, "Send a test reminder", "Shows today's reminders now", onClick = {
-                Reminders.runNow(context)
-                vm.snack("Test reminder sent — check your notifications")
-            })
         }
         SettingsGroup("Ask PawnBook") {
             SettingRow(Icons.Rounded.AutoAwesome, "AI assistant", aiSummary(settings.ai), onClick = { onOpen("settings/ai") })
@@ -298,6 +311,27 @@ fun SettingsScreen(settings: AppSettings, vm: AppViewModel, canAuthenticate: Boo
             text = { TimePicker(st) },
             confirmButton = { TextButton({ vm.setReminders(true, st.hour, st.minute); timeDialog = false }) { Text("Set") } },
             dismissButton = { TextButton({ timeDialog = false }) { Text("Cancel") } },
+        )
+    }
+    if (leadDialog) {
+        AlertDialog(
+            onDismissRequest = { leadDialog = false },
+            title = { Text("Remind me before it's due") },
+            text = {
+                Column {
+                    listOf(0, 1, 2, 3, 5, 7).forEach { d ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { vm.setRemindDaysBefore(d); leadDialog = false }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(settings.remindDaysBefore == d, { vm.setRemindDaysBefore(d); leadDialog = false })
+                            Text(leadLabel(d))
+                        }
+                    }
+                    Text("You're also reminded on the due date and every day while it's overdue.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton({ leadDialog = false }) { Text("Close") } },
         )
     }
     if (themeDialog) {
@@ -744,4 +778,22 @@ fun AboutScreen(onBack: () -> Unit) {
             confirmButton = { TextButton({ licence = null }) { Text("Close") } },
         )
     }
+}
+
+private fun leadLabel(d: Int) = when (d) {
+    0 -> "Only on the due date"
+    1 -> "1 day before"
+    else -> "$d days before"
+}
+
+private fun batteryUnrestricted(context: android.content.Context): Boolean =
+    context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+/** Opens the phone's battery settings list (no special permission needed for this one). */
+private fun openBatterySettings(context: android.content.Context) {
+    val intents = listOf(
+        android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")),
+    )
+    for (i in intents) if (runCatching { context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
 }

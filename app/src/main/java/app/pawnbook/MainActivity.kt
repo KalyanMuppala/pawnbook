@@ -57,7 +57,11 @@ class MainActivity : FragmentActivity() {
     private val updates: app.pawnbook.update.UpdateViewModel by viewModels()
     private var unlocked by mutableStateOf(false)
     private var openLoanId by mutableStateOf<Long?>(null)
+    /** True while the unlock prompt (or the PIN screen it opens) is up, so leaving for the PIN screen doesn't re-lock. */
     private var authInFlight = false
+    /** The prompt opens by itself once per lock; after that the Unlock button opens it. */
+    private var autoPrompted = false
+    private lateinit var prompt: BiometricPrompt
 
     private val authenticators = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
     private fun canAuthenticate() =
@@ -69,6 +73,14 @@ class MainActivity : FragmentActivity() {
         // Hold the splash until settings are loaded, so the first frame is the real screen.
         splash.setKeepOnScreenCondition { !vm.ready.value || vm.settings.value == null }
         enableEdgeToEdge()
+        // Created once here, as androidx requires, so its result still arrives after a rotation or the PIN screen.
+        prompt = BiometricPrompt(
+            this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { authInFlight = false; unlocked = true }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { authInFlight = false }
+            },
+        )
         handleIntent(intent)
         setContent {
             val settings by vm.settings.collectAsState()
@@ -85,7 +97,7 @@ class MainActivity : FragmentActivity() {
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 LaunchedEffect(s?.lockEnabled, unlocked) {
-                    if (s?.lockEnabled == true && !unlocked) authenticate()
+                    if (s?.lockEnabled == true && !unlocked) autoPrompt()
                 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
@@ -114,23 +126,37 @@ class MainActivity : FragmentActivity() {
         if (id > 0) openLoanId = id
     }
 
-    override fun onStop() {
-        super.onStop()
-        // Re-lock whenever the app leaves the foreground.
-        if (vm.settings.value?.lockEnabled == true) unlocked = false
+    override fun onResume() {
+        super.onResume()
+        if (vm.settings.value?.lockEnabled == true && !unlocked) autoPrompt()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Re-lock whenever the app leaves the foreground, but not when it's our own PIN screen covering it.
+        if (vm.settings.value?.lockEnabled == true && !authInFlight) {
+            unlocked = false
+            autoPrompted = false
+        }
+    }
+
+    private fun autoPrompt() {
+        // Android silently ignores a prompt requested while the app is in the background, which used to leave
+        // the Unlock button dead until the app was reset. Only ask while it's actually on screen.
+        if (autoPrompted || !canShowPrompt()) return
+        autoPrompted = true
+        authenticate()
+    }
+
+    /** The prompt can only be shown between onStart and onStop; outside that Android drops it without telling us. */
+    private fun canShowPrompt() =
+        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && !supportFragmentManager.isStateSaved
+
+    /** Opens the unlock prompt. Safe to call again: the Unlock button always works. */
     private fun authenticate() {
-        if (authInFlight) return
         if (!canAuthenticate()) { unlocked = true; return } // never lock the owner out if the screen lock was removed
+        if (!canShowPrompt()) return
         authInFlight = true
-        val prompt = BiometricPrompt(
-            this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { authInFlight = false; unlocked = true }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { authInFlight = false }
-            },
-        )
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock PawnBook")

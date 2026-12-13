@@ -73,6 +73,16 @@ class Repository(private val db: AppDatabase) {
         db.events().insert(LoanEvent(loanId = loan.id, type = EventType.EXTENSION, day = day, newDueDay = newDue, note = note))
     }
 
+    /** The lender edited the loan's terms by hand; [note] says what changed and goes on the loan's history. */
+    suspend fun updateTerms(loan: Loan, day: Long, note: String) = db.withTransaction {
+        db.loans().update(loan)
+        db.events().insert(LoanEvent(loanId = loan.id, type = EventType.NOTE, day = day, note = note))
+    }
+
+    /** Adds [delta] to the interest or late charges owed (negative reduces). Shows on the history and can be removed. */
+    suspend fun adjust(loanId: Long, type: EventType, delta: Long, day: Long, note: String): Long =
+        db.events().insert(LoanEvent(loanId = loanId, type = type, amount = delta, day = day, note = note))
+
     /** Settle: records the final payment (if any), marks the device returned and closes the loan. */
     suspend fun settleAndReturn(view: LoanView, amountReceived: Long, day: Long, note: String) = db.withTransaction {
         val loan = view.loan

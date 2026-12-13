@@ -9,6 +9,7 @@ import app.pawnbook.data.AppSettings
 import app.pawnbook.data.Borrower
 import app.pawnbook.data.Channel
 import app.pawnbook.data.Collateral
+import app.pawnbook.data.EventType
 import app.pawnbook.data.Loan
 import app.pawnbook.data.LoanEvent
 import app.pawnbook.data.LoanView
@@ -25,6 +26,7 @@ import app.pawnbook.notify.hasValidPhone
 import app.pawnbook.reminders.Reminders
 import app.pawnbook.util.fmtDay
 import app.pawnbook.util.rupees
+import app.pawnbook.util.todayDay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -109,6 +111,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun settle(view: LoanView, received: Long, day: Long, note: String) = run {
         repo.settleAndReturn(view, received, day, note)
         afterChange(MessageKind.SETTLED, view.loan.id, received, day, "Loan settled${if (view.collateral != null) " · device returned" else ""}")
+    }
+
+    fun updateTerms(old: Loan, new: Loan) = run {
+        val changes = termChanges(old, new)
+        if (changes.isEmpty()) return@run
+        repo.updateTerms(new, todayDay(), "Changed: " + changes.joinToString("; "))
+        _events.emit(UiEvent.Snack("Loan updated"))
+    }
+
+    /** Sets the interest (or late charges) owed today to a new amount, by recording the difference. */
+    fun adjustOwed(loanId: Long, type: EventType, delta: Long, reason: String) = run {
+        if (delta == 0L) return@run
+        repo.adjust(loanId, type, delta, todayDay(), reason)
+        val what = if (type == EventType.LATE_ADJUST) "Late charges" else "Interest"
+        _events.emit(UiEvent.Snack("$what ${if (delta < 0) "reduced" else "increased"} by ${kotlin.math.abs(delta).rupees()}"))
     }
 
     fun markDefaulted(loan: Loan, day: Long, note: String) = run { repo.markDefaulted(loan, day, note) }
@@ -196,8 +213,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAi(ai: AiSettings) = run { container.settings.setAi(ai) }
     fun setUpdates(ask: Boolean, autoSms: Boolean, autoReminders: Boolean) = run { container.settings.setUpdates(ask, autoSms, autoReminders) }
     fun finishOnboarding() = run { container.settings.setOnboarded() }
+    fun setRemindDaysBefore(days: Int) = run { container.settings.setRemindDaysBefore(days) }
     fun setReminders(enabled: Boolean, hour: Int, minute: Int) = run {
         container.settings.setReminders(enabled, hour, minute)
+        // Moved to a time still ahead today: today's reminder should come then, even if one already went out.
+        val now = java.time.LocalTime.now()
+        if (enabled && hour * 60 + minute > now.hour * 60 + now.minute) container.settings.setRemindedDay(-1)
         Reminders.schedule(getApplication(), enabled, hour, minute)
     }
+}
+
+/** What changed between two versions of a loan's terms, in words for the loan's history. */
+internal fun termChanges(old: Loan, new: Loan): List<String> = buildList {
+    if (old.principal != new.principal) add("amount lent ${old.principal.rupees()} → ${new.principal.rupees()}")
+    if (old.startDay != new.startDay) add("given on ${old.startDay.fmtDay()} → ${new.startDay.fmtDay()}")
+    if (old.dueDay != new.dueDay) add("due ${old.dueDay.fmtDay()} → ${new.dueDay.fmtDay()}")
+    val oldRate = app.pawnbook.domain.InterestEngine.describeRate(old)
+    val newRate = app.pawnbook.domain.InterestEngine.describeRate(new)
+    if (oldRate != newRate) add("interest $oldRate → $newRate")
+    if (old.penaltyPerDay != new.penaltyPerDay) add("late charge ${old.penaltyPerDay.rupees()} → ${new.penaltyPerDay.rupees()} a day")
 }

@@ -2,6 +2,8 @@ package app.pawnbook.reminders
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.content.BroadcastReceiver
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -35,8 +37,11 @@ import app.pawnbook.util.relativeDue
 import app.pawnbook.util.rupees
 import app.pawnbook.util.todayDay
 import kotlinx.coroutines.flow.first
-import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 object Reminders {
@@ -44,6 +49,8 @@ object Reminders {
     const val EXTRA_LOAN_ID = "loanId"
     const val KEY_TEST = "test"
     private const val WORK_DAILY = "daily_reminders"
+    private const val WORK_BACKUP = "reminders_backup"
+    private const val ALARM_CODE = 7
     private const val WORK_NOW = "reminders_now"
     private const val SUMMARY_ID = 1
     private const val GROUP = "pawnbook_dues"
@@ -52,24 +59,47 @@ object Reminders {
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL_DUE, "Due date reminders", NotificationManager.IMPORTANCE_HIGH)
-            ch.description = "Daily reminders for loans that are due soon or overdue"
+            ch.description = "Tells you who to collect from: loans due soon, due today or overdue"
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
     }
 
-    /** (Re)schedules the daily check at the lender's chosen time. */
+    /**
+     * (Re)schedules the daily reminder at the lender's chosen time.
+     *
+     * An alarm does the real work: background jobs alone get delayed for hours or dropped by the battery savers
+     * on many phones. A job every 6 hours backs it up in case the alarm is lost (e.g. the app was force-stopped);
+     * whichever runs first after the reminder time posts it, once a day.
+     */
     fun schedule(context: Context, enabled: Boolean, hour: Int, minute: Int) {
         val wm = WorkManager.getInstance(context)
-        if (!enabled) { wm.cancelUniqueWork(WORK_DAILY); return }
+        wm.cancelUniqueWork(WORK_DAILY) // the 24-hour job used up to 2.0.7
+        val am = context.getSystemService(AlarmManager::class.java)
+        val pi = alarmIntent(context)
+        if (!enabled) { am.cancel(pi); wm.cancelUniqueWork(WORK_BACKUP); return }
+        val at = nextTime(hour, minute)
+        // A 10-minute window needs no special permission and still lands close to the chosen time.
+        am.setWindow(AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, pi)
+        val backup = PeriodicWorkRequestBuilder<ReminderWorker>(6, TimeUnit.HOURS).build()
+        wm.enqueueUniquePeriodicWork(WORK_BACKUP, ExistingPeriodicWorkPolicy.KEEP, backup)
+    }
+
+    private fun nextTime(hour: Int, minute: Int): Long {
         val now = LocalDateTime.now()
         var next = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
         if (!next.isAfter(now)) next = next.plusDays(1)
-        val delay = Duration.between(now, next).toMinutes()
-        val req = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(delay, TimeUnit.MINUTES)
-            .build()
-        wm.enqueueUniquePeriodicWork(WORK_DAILY, ExistingPeriodicWorkPolicy.UPDATE, req)
+        return next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
+
+    private fun alarmIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, ALARM_CODE, Intent(context, ReminderAlarmReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Which open loans to remind about: overdue, or due within [daysBefore] days. Paid-up loans are left out. */
+    fun dueForReminder(views: List<LoanView>, daysBefore: Int): List<LoanView> = views
+        .filter { it.isOpen && it.summary.totalDue > 0 && it.summary.daysToDue <= daysBefore }
+        .sortedBy { it.summary.daysToDue }
 
     /** "Send a test reminder": posts the lender's notifications now, never texts borrowers. */
     fun runNow(context: Context) {
@@ -85,8 +115,15 @@ object Reminders {
         val app = context.applicationContext as PawnBookApp
         val settings = app.container.settings.settings.first()
         val repo = app.container.repository
-        val views = repo.snapshot()
         val today = todayDay()
+        if (!test) {
+            // Scheduled run: once a day, and not before the chosen time (the backup job may wake up earlier).
+            if (!settings.remindersEnabled || settings.remindedDay == today) return
+            val now = LocalDateTime.now()
+            if (now.hour * 60 + now.minute < settings.reminderHour * 60 + settings.reminderMinute) return
+            app.container.settings.setRemindedDay(today)
+        }
+        val views = repo.snapshot()
 
         // 1. Automatic SMS reminders to borrowers (GitHub build, opt-in).
         val autoReminders = !test && settings.autoSms && settings.autoSmsReminders && Messenger.canAutoSms(context)
@@ -105,16 +142,13 @@ object Reminders {
         }
 
         // 2. The lender's own notifications.
-        if (settings.remindersEnabled || test) post(context, views, settings.lenderName, texted)
+        post(context, dueForReminder(views, settings.remindDaysBefore), settings.lenderName, texted)
     }
 
     // Permission is checked by canNotify() first.
     @SuppressLint("MissingPermission")
-    private fun post(context: Context, views: List<LoanView>, lender: String, texted: Set<Long>) {
+    private fun post(context: Context, due: List<LoanView>, lender: String, texted: Set<Long>) {
         if (!canNotify(context)) return
-        val due = views
-            .filter { it.summary.status == DisplayStatus.OVERDUE || it.summary.status == DisplayStatus.DUE_SOON }
-            .sortedBy { it.summary.daysToDue }
         val nm = NotificationManagerCompat.from(context)
         if (due.isEmpty()) { nm.cancel(SUMMARY_ID); return }
 
@@ -126,17 +160,17 @@ object Reminders {
                 Intent(context, MainActivity::class.java).putExtra(EXTRA_LOAN_ID, v.loan.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val title = if (s.status == DisplayStatus.OVERDUE) "${v.borrower.name} · ${relativeDue(s.daysToDue)}"
-            else "${v.borrower.name} · due ${relativeDue(s.daysToDue)}"
+            val title = "Ask ${v.borrower.firstName} for ${s.totalDue.rupees()}"
             val device = v.collateral?.title?.let { " · $it" }.orEmpty()
+            val whenText = whenLine(s.daysToDue)
             val sentNote = if (v.loan.id in texted) "\nReminder SMS sent to ${v.borrower.firstName} automatically." else ""
             val builder = NotificationCompat.Builder(context, CHANNEL_DUE)
                 .setSmallIcon(R.drawable.ic_stat_notify)
                 .setContentTitle(title)
-                .setContentText("Collect ${s.totalDue.rupees()}$device")
+                .setContentText("$whenText$device")
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "Collect ${s.totalDue.rupees()} (principal ${s.principalOutstanding.rupees()} + interest ${s.interestDue.rupees()})$device$sentNote",
+                        "$whenText$device\n${v.borrower.name} owes ${s.principalOutstanding.rupees()} + ${s.interestDue.rupees()} interest$sentNote",
                     ),
                 )
                 .setContentIntent(open)
@@ -158,14 +192,18 @@ object Reminders {
             nm.notify(1000 + id, builder.build())
         }
 
-        val overdue = due.count { it.summary.status == DisplayStatus.OVERDUE }
+        val overdue = due.count { it.summary.daysToDue < 0 }
+        val today = due.count { it.summary.daysToDue == 0 }
         val total = due.sumOf { it.summary.totalDue }
         val inbox = NotificationCompat.InboxStyle()
-        due.take(5).forEach { inbox.addLine("${it.borrower.name}  ${it.summary.totalDue.rupees()}  ·  ${relativeDue(it.summary.daysToDue)}") }
+        due.take(5).forEach { inbox.addLine("${it.borrower.firstName}  ${it.summary.totalDue.rupees()}  ·  ${whenLine(it.summary.daysToDue)}") }
         val summary = NotificationCompat.Builder(context, CHANNEL_DUE)
             .setSmallIcon(R.drawable.ic_stat_notify)
-            .setContentTitle("${due.size} loan${if (due.size > 1) "s" else ""} need attention")
-            .setContentText("$overdue overdue · ${total.rupees()} to collect")
+            .setContentTitle("Collect ${total.rupees()} from ${due.size} ${if (due.size > 1) "people" else "person"}")
+            .setContentText(listOfNotNull(
+                overdue.takeIf { it > 0 }?.let { "$it overdue" }, today.takeIf { it > 0 }?.let { "$it due today" },
+                (due.size - overdue - today).takeIf { it > 0 }?.let { "$it coming up" },
+            ).joinToString(" · "))
             .setStyle(inbox)
             .setGroup(GROUP).setGroupSummary(true)
             .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -173,6 +211,45 @@ object Reminders {
             .setColor(BRAND)
             .build()
         nm.notify(SUMMARY_ID, summary)
+    }
+}
+
+/** "Due today", "Due tomorrow", "Due in 3 days", "5 days overdue". */
+internal fun whenLine(daysToDue: Int): String = when {
+    daysToDue < 0 -> "${-daysToDue} day${if (daysToDue == -1) "" else "s"} overdue"
+    daysToDue == 0 -> "Due today"
+    daysToDue == 1 -> "Due tomorrow"
+    else -> "Due in $daysToDue days"
+}
+
+/** Fires at the reminder time: posts today's reminders and sets tomorrow's alarm. */
+class ReminderAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val s = (context.applicationContext as PawnBookApp).container.settings.settings.first()
+                Reminders.run(context, test = false)
+                Reminders.schedule(context, s.remindersEnabled, s.reminderHour, s.reminderMinute)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Alarms are wiped by a restart, an app update or a clock change: set it again. */
+class ReminderRescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val s = (context.applicationContext as PawnBookApp).container.settings.settings.first()
+                Reminders.schedule(context, s.remindersEnabled, s.reminderHour, s.reminderMinute)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

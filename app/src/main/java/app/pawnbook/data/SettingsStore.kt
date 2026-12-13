@@ -51,6 +51,10 @@ data class AppSettings(
     val remindersEnabled: Boolean = true,
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
+    /** Remind the lender this many days before a loan is due (and on the day, and while it's overdue). */
+    val remindDaysBefore: Int = 3,
+    /** Epoch day the daily reminder last went out, so the alarm and the backup job don't both post it. */
+    val remindedDay: Long = -1,
     val lockEnabled: Boolean = false,
     val lenderName: String = "",
     val lenderPhone: String = "",
@@ -78,6 +82,8 @@ class SettingsStore(private val context: Context) {
         val remindersEnabled = booleanPreferencesKey("reminders_enabled")
         val reminderHour = intPreferencesKey("reminder_hour")
         val reminderMinute = intPreferencesKey("reminder_minute")
+        val remindDaysBefore = intPreferencesKey("remind_days_before")
+        val remindedDay = longPreferencesKey("reminded_day")
         val lock = booleanPreferencesKey("lock")
         val lenderName = stringPreferencesKey("lender_name")
         val lenderPhone = stringPreferencesKey("lender_phone")
@@ -109,6 +115,8 @@ class SettingsStore(private val context: Context) {
             remindersEnabled = p[K.remindersEnabled] ?: true,
             reminderHour = p[K.reminderHour] ?: 9,
             reminderMinute = p[K.reminderMinute] ?: 0,
+            remindDaysBefore = p[K.remindDaysBefore] ?: 3,
+            remindedDay = p[K.remindedDay] ?: -1,
             lockEnabled = p[K.lock] ?: false,
             lenderName = p[K.lenderName] ?: "",
             lenderPhone = p[K.lenderPhone] ?: "",
@@ -145,6 +153,9 @@ class SettingsStore(private val context: Context) {
     suspend fun setReminders(enabled: Boolean, hour: Int, minute: Int) = edit {
         it[K.remindersEnabled] = enabled; it[K.reminderHour] = hour; it[K.reminderMinute] = minute
     }
+
+    suspend fun setRemindDaysBefore(days: Int) = edit { it[K.remindDaysBefore] = days }
+    suspend fun setRemindedDay(day: Long) = edit { it[K.remindedDay] = day }
 
     suspend fun setUpdates(askAfterChanges: Boolean, autoSms: Boolean, autoSmsReminders: Boolean) = edit {
         it[K.askAfterChanges] = askAfterChanges; it[K.autoSms] = autoSms; it[K.autoSmsReminders] = autoSmsReminders

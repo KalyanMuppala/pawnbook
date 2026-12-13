@@ -206,4 +206,39 @@ class InterestEngineTest {
         val l = loan(500, InterestMode.DAILY_PER_100, 1.0, due = start + 10)
         assertEquals(DisplayStatus.ACTIVE, InterestEngine.summarize(l, listOf(pay(600, start + 12)), start + 15).status)
     }
+
+    private fun adj(type: EventType, amount: Long, day: Long, id: Long = 50) = LoanEvent(id = id, loanId = 1, type = type, amount = amount, day = day)
+
+    @Test fun interestCanBeReducedByHand() {
+        // ₹500 at ₹1 per ₹100 per day: ₹5/day. After 10 days ₹50 interest; he waives ₹20.
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0)
+        val s = InterestEngine.summarize(l, listOf(adj(EventType.INTEREST_ADJUST, -20, start + 10)), start + 10)
+        assertEquals(30, s.interestOnlyDue)
+        assertEquals(530, s.totalDue)
+        // Interest keeps adding after the change.
+        assertEquals(40, InterestEngine.summarize(l, listOf(adj(EventType.INTEREST_ADJUST, -20, start + 10)), start + 12).interestOnlyDue)
+    }
+
+    @Test fun interestCanBeRaisedByHand() {
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0)
+        assertEquals(75, InterestEngine.summarize(l, listOf(adj(EventType.INTEREST_ADJUST, 25, start + 10)), start + 10).interestOnlyDue)
+    }
+
+    @Test fun waivingMoreThanOwedLeavesACreditForLaterInterest() {
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0)
+        val e = listOf(adj(EventType.INTEREST_ADJUST, -60, start + 10)) // ₹50 owed, ₹60 waived: ₹10 credit
+        assertEquals(0, InterestEngine.summarize(l, e, start + 10).interestOnlyDue)
+        assertEquals(5, InterestEngine.summarize(l, e, start + 13).interestOnlyDue) // ₹15 more accrued - ₹10 credit
+    }
+
+    @Test fun lateChargesCanBeWaived() {
+        val l = loan(500, InterestMode.DAILY_PER_100, 1.0, penalty = 10, due = start + 10)
+        val e = listOf(adj(EventType.LATE_ADJUST, -50, start + 15)) // 5 days late = ₹50, all waived
+        val s = InterestEngine.summarize(l, e, start + 15)
+        assertEquals(0, s.penalty)
+        assertEquals(500 + 75, s.totalDue)
+        // A payment after a waiver doesn't go to negative late charges.
+        val paid = InterestEngine.summarize(l, e + pay(100, start + 15, id = 60), start + 15)
+        assertEquals(0, paid.allocations.single().toLateFee)
+    }
 }
